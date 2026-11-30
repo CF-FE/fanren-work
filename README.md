@@ -9,4 +9,6 @@
 
 ## 项目工作流
 
+[凡人项目创作资料与使用顺序](docs/production-reference-guide.md)是共用制作资料入口，涵盖封面、台本与配音规范。
+
 [工作流集合与成果交接](workflows/README.md)维护程序步骤、决定点和接手入口。项目沿本 README 共用已有教程与制作规则；项目进度、负责人及验收结论统一查 Multica 的 fanren-work 项目看板和对应 Issue。
