@@ -144,3 +144,12 @@ reserved 是框架分配器指标，**两行均不是设备总显存峰或硬件
 | 断流、UNKNOWN 或附件拒绝 | 对账原进程/锁/回执，只恢复确证未执行部分；不换路绕拒、重传规避或补造历史指标。 |
 
 原 BF16 venv、模型、输入、失败记录、原始配音、母带及成品保留原位，新输出用新目录。本指南只公开脱敏事实与官方来源，不含音频、台本文字、私有运行脚本或凭据。
+
+## 备选引擎 OmniVoice
+
+2026-11-28 登记为待验证备选。优先评估中文专名和多音字纠音、笑声或叹气，以及需要指定时长的片段。现有配音使用已核准的 Qwen 路线。[OmniVoice 功能说明](https://github.com/k2-fsa/OmniVoice#python-api)
+
+- **win-work 条件**。已记录的 Windows 10、RTX 2050 Laptop 4 GB 和 PyTorch CUDA 12.8 支持尝试单路短句。官方模型和音频 tokenizer 文件合计约 3.27 GB，win-work 的实际出音、整卡峰值显存和耗时待测。[官方权重文件](https://huggingface.co/k2-fsa/OmniVoice/tree/main)
+- **试跑方式**。获准后单独建环境。本次核对的 OmniVoice 依赖要求 Transformers ≥5.3，现有 Qwen 环境锁定 4.57.3。按既有 GPU 互斥运行，主模型用 CUDA FP16，单条串行生成。用同语种、获准使用的参考音和对应逐字稿，省去 Whisper 自动转写。[依赖声明](https://github.com/k2-fsa/OmniVoice/blob/master/pyproject.toml) · [克隆接口](https://github.com/k2-fsa/OmniVoice#voice-cloning)
+- **验证范围**。先连续生成几条中文短句并记录耗时、整卡峰值显存和是否出现 OOM，再用同一份参考音对照 Qwen 完成一个完整话轮。核听专名、跨句音色和停连，按结果评估适用范围。[单集制作与验收](adr/2026-11-24-single-episode-audio-production.md)
+- **许可**。上游代码为 Apache-2.0，官方预训练权重为 CC BY-NC。候选验证按非商业范围安排，商业使用须另获授权。[权重许可](https://huggingface.co/k2-fsa/OmniVoice#license)
