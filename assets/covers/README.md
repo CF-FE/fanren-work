@@ -19,4 +19,6 @@
 - **可变项**：只复用装帧语言，不复用样板的剧情画面或人物。原著、冻结台本决定人物、动作和选镜；光影、景别与构图随剧情调整。1:1 原生构图，不拉伸。
 - **复核**：把候选高清图和实际导出的 160px 缩图与样板并排；缩图先看主标题、集号和主体是否好认，高清复核字形、回目、边距和框饰。样板不是后续单集的验收或发布授权。
 
+怎么选镜、怎么画、怎么修和怎么验，见[魔金山脉制作案例](production-case.md)。
+
 具体执行见[系列封面规则](../../skills/fanren-yanyi-storytelling/references/15-series-cover-consistency.md)及[项目参考](../../skills/fanren-yanyi-storytelling/references/fanren-cover-references.md)。
