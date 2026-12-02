@@ -249,6 +249,24 @@ def checked_execution_scope(pilot, thread, preparation, source_id, execution_id,
     return {**execution, "audio_scope": expected}
 
 
+def retained_review_scope(site, source_id, review):
+    expected = scope(site.facts)
+    return ("speed_standard" not in expected
+            and (review.get("registration_id"), review.get("artifact_version")) == (source_id, site.target_version)
+            and review.get("audio_scope") == {key: value for key, value in expected.items() if key not in BUDGET})
+
+
+def checked_audio_receipts(pilot, thread, preparation, source_id, execution_id, execution, review):
+    checked = checked_execution_scope(pilot, thread, preparation, source_id, execution_id, execution)
+    if (checked is not execution and retained_review_scope(thread.site, source_id, review)
+            and review.get("execution_comment_id") == execution_id):
+        # The old Win action and its same-version review both omitted the
+        # generation budget. The unchanged preparation, target and action
+        # above establish it. Do not replace conflicting review fields.
+        review = {**review, "audio_scope": checked["audio_scope"]}
+    return checked, review
+
+
 def authorization(pilot, thread, before, *, allow_newer_review=False):
     site = thread.site
     permit = policy_receipt(thread, before)
@@ -285,8 +303,9 @@ def authorization(pilot, thread, before, *, allow_newer_review=False):
     execution_id, review_id = result["execution"]["event_id"], result["verification"]["event_id"]
     execution, _ = old_thread.receipt(execution_id, "execution", preparation["producer_id"])
     review, _ = old_thread.receipt(review_id, "verification", preparation["reviewer_id"])
-    execution = checked_execution_scope(pilot, old_thread, preparation,
-                                        site.prior_registration_id, execution_id, execution)
+    execution, review = checked_audio_receipts(
+        pilot, old_thread, preparation, site.prior_registration_id, execution_id, execution, review,
+    )
     if site.facts["defect_ref"] not in (old_thread.reference(execution_id), old_thread.reference(review_id)):
         raise ValueError("the renewal defect must reference this measured original execution or review")
     if (review["execution_comment_id"] != execution_id or review["artifact_version"] != prior.target_version

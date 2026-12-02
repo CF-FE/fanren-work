@@ -241,7 +241,7 @@ class AudioAuthorizationTest(unittest.TestCase):
 
     def test_historical_execution_budget_is_recovered_only_from_verified_originals(self):
         from audio_rework import BUDGET
-        from audio_speed_renewal import checked_execution_scope, SPEED_UNIT
+        from audio_speed_renewal import checked_audio_receipts, checked_execution_scope, SPEED_UNIT
 
         self.relay()
         frozen = self.pilot.register(self.prepare())
@@ -279,6 +279,21 @@ class AudioAuthorizationTest(unittest.TestCase):
         thread = NativeThread(self.policy, registered)
         self.assertEqual(checked_execution_scope(self.pilot, thread, preparation, identifier, execution, actual),
                          dict(actual, audio_scope=expected))
+        review = dict(registration_id=identifier, artifact_version="v2", execution_comment_id=execution,
+                      audio_scope=actual["audio_scope"], outcome="not_met")
+        def check_pair(action, verification):
+            return checked_audio_receipts(self.pilot, thread, preparation, identifier, execution, action, verification)
+        normalized, checked_review = check_pair(actual, review)
+        self.assertEqual(checked_review, dict(review, audio_scope=expected))
+        self.assertNotEqual(review["audio_scope"], normalized["audio_scope"])
+        for conflicting in (
+            dict(review, registration_id=uid(145)), dict(review, artifact_version="other"),
+            dict(review, execution_comment_id=uid(146)),
+            dict(review, audio_scope=dict(review["audio_scope"], voice_reference="wrong")),
+            dict(review, audio_scope=dict(review["audio_scope"], max_generation_per_segment=2)),
+        ):
+            self.assertIs(check_pair(actual, conflicting)[1], conflicting)
+        self.assertIs(check_pair(normalized, review)[1], review)
         for bad in (dict(actual, transcript_sha256="0"*64), dict(actual, registration_revision=target_revision+1),
                     dict(actual, audio_scope={**actual["audio_scope"], "voice_reference": "wrong"})):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
