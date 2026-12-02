@@ -33,6 +33,13 @@ def cover_snapshot(value):
     return value
 
 
+def project_snapshot(value):
+    if value.get("scene") == "audio.targeted-rework":
+        from audio_rework import snapshot
+        return snapshot(value)
+    return cover_snapshot(value)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
@@ -58,7 +65,7 @@ def main():
             binding, pilot = [json.loads(path.read_text()) for path in (args.config, args.pilot_config)]
             value = {} if args.command == "pilot-flush" else json.load(sys.stdin)
             if args.command in ("pilot-recall", "pilot-register"):
-                cover_snapshot(value["snapshot"])
+                project_snapshot(value["snapshot"])
             with project_client() as client:
                 tool = Pilot(binding, args.checkpoint, pilot, client)
                 if args.command == "pilot-recall":
@@ -80,7 +87,7 @@ def main():
         value = json.load(sys.stdin)
         if not isinstance(value, dict):
             raise ValueError("snapshot must be a JSON object")
-        snapshot = cover_snapshot(value)
+        snapshot = project_snapshot(value)
     except ValueError as error:
         parser.error(str(error))
     command = [sys.executable, "-m", "decision_service.project_rules", "--config", str(args.config),

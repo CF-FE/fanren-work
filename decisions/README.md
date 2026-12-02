@@ -49,3 +49,13 @@ python -m decision_service.project_rules --config "$RUN_BINDING" --checkpoint "$
 ```
 
 采用沿原 `record` 写入，采用观察时间与原采用事件一致，采用证据须含对应评论引用。在时间不早于执行的真实业务结果回件内填写既有 `first_effective_action`，时间对应执行评论，证据含执行评论引用。若业务结果当时仍待验，应如实记待验。引用格式为 `multica:tencent:<issue UUID>:comment:<comment UUID>`。核验输入只传 `revision`、`application_registration_revision`、`adoption_comment_id`、`execution_comment_id`、`verification_comment_id`。取用输入传 `registration_revision`、`effect_comment_id`。后台读回作者、原线程、工作单元、事件时点及本地已确认版本回执，使用独立持久出箱。回包未知用 `pilot-flush` 沿同号送回。普通 `register/record/flush`、历史记录、项目统计等沿既有合同。角色确认和真实核验仍由原项目完成。
+
+### 音频定点返工
+
+音频试点使用 `audio.targeted-rework`。用于原单集、一个 P 槽内已确认且已获业务批准的补录或定点处理。整集重做、选声、未定的裁切处置及仅供技术测量的片段按原流程办理。报名试点只记录已经获准的动作。仍待批准的拆句、收停或换声应先沿原卡确认，不执行。
+
+新窗口内，获准的业务批准人须在原线程发不可编辑的结构化 `FANREN-ADR005` 评论，JSON 的 `kind` 为 `authorization`，`state` 为 `approved`，并明确 `candidate_id:retake-segment`、`unit_id`、`episode_id`、`segment_id`、`artifact_version`、`transcript_revision`、`line_text`、`voice_reference` 和 `defect_ref`。撤销另发 `kind:authorization`、`state:revoked`、`authorization_comment_id`。负责人持用该原评论引用，准备条目与负责人身份本身不授业务批准。
+
+- **事前边界。** 用 `<episode_id>:<segment_id>` 作为稳定 `unit_id`，如 `11-04:P023`。在 snapshot 的 `facts` 和原负责人 prepare 评论的 `audio_scope` 中锁同样的 `episode_id`、`segment_id`、`transcript_revision`、`line_text`、`voice_reference`、`defect_ref` 和 `action_authorization_ref`。在 facts 中按原件记录 `defect_confirmed`、`scope_verified`、`action_authorized`。标准来自本卡实际要求。在 facts 和 audio_scope 另锁数组 required_checks（直接目标必须核的项，至少 target_defect）与 preservation_checks（本次结论须保持的约束）。原生 prepare 的两数组分别按名称排序。无批准、无独立核听人或已执行的原单位均不纳入。
+- **执行与后验。** 允许候选 `retake-segment` 和 `hold-for-listening`。暂缓保持待验；采用定点返工后，原执行者按现用入口产出小段及相邻实际接缝，给版本、原 Job 或 Run、成品及摘要。执行、核验都附同一 `audio_scope`。独立核听者在 verification 的 `checks` 分别填 `transcript`（实际台词）、`voice`（原角色声线）、`target_defect`（本次问题）、`seams`（相邻接缝、必要时字幕）、`technical`（对应卡上的实测）；值为 `pass`、`fail` 或 `pending`。五项原状态保留在被精确引用的独立核验原评论。仅冻结的直接必验与保真项决定 met/not_met。该集合全通过才写 met，有已证失败才写 not_met，否则保持待验。其他未验或失败项仍留原评论，供原整段验收独立办理。单修尾字时，可以只锁目标尾字及确需核实的保真项。
+- **后继与取用。** 后继版本使用同一单集、P 槽、台本、声线、事前目标和原批准范围，沿 `prior_registration_id` 及原线程 version_link；改变台词、声线或返工范围时重新确认业务授权。定点返工结果可由现任负责人在新决策前按同场景读回，来源可来自项目内其他执行者。先核确切原观察、版本、范围和失败原因，由负责人决定是否适用。只有产生实际影响才写消费登记的原线程取用回执。现有登记及观察出箱做原号对账，已收响应不重写。
