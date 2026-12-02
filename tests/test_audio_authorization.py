@@ -441,13 +441,14 @@ class AudioAuthorizationTest(unittest.TestCase):
             thread.check_audio_authorization(scope(site.facts), LATER, valid_until=AFTER, frozen=prep["audio_authorization"])
 
     def test_normal_registration_renews_only_verified_speed_failure_and_deduplicates(self):
-        from audio_speed_renewal import SPEED_METHOD, SPEED_UNIT
+        from audio_speed_renewal import SPEED_UNIT
 
         execution_id, review_id, policy_id = [uid(i) for i in (120, 121, 122)]
         prior = snapshot()
         prior.update(question_key="prior check", success_criteria="整轮字速至少参考值90%")
         common = dict(reference_id="frozen-r1", reference_characters=1, reference_effective_frames=24000,
-                      reference_sample_rate_hz=24000, measurement_unit=SPEED_UNIT, minimum_ratio_bps=9000)
+                      reference_sample_rate_hz=24000, measurement_unit=SPEED_UNIT, minimum_ratio_bps=9000,
+                      method="rms-dbfs-minus40-10ms-trim-outer-silence")
         slots = [dict(slot_id="slot-one", pronounced_han_characters=1),
                  dict(slot_id="slot-two", pronounced_han_characters=1)]
         prior["facts"]["speed_standard"] = dict(common, slots=slots)
@@ -466,7 +467,7 @@ class AudioAuthorizationTest(unittest.TestCase):
         self.rows[execution_id] = row(execution_id, LEAD, dict(fields, kind="execution", evidence_refs=refs, speed_artifact_sha256=hashes[0],
             speed_slots=[dict(slot_id="slot-one", sha256=hashes[1], job_id="old-a"),
                          dict(slot_id="slot-two", sha256=hashes[2], reused_from="native:old-b")]))
-        measurement = dict(common, method=SPEED_METHOD, artifact_sha256=hashes[0],
+        measurement = dict(common, artifact_sha256=hashes[0],
                            pronounced_han_characters=2, sample_rate_hz=24000, effective_frames=60000, segments=[
                                dict(slots[0], sha256=hashes[1], sample_rate_hz=24000, effective_frames=30000),
                                dict(slots[1], sha256=hashes[2], sample_rate_hz=24000, effective_frames=24000)])
@@ -510,7 +511,7 @@ class AudioAuthorizationTest(unittest.TestCase):
             self.policy["audio_speed_renewal"]["pilot_source"] = {**limited, "artifact_sha256": hashes[1]}
             with self.assertRaisesRegex(ValueError, "original failure asset"):
                 self.pilot.register(actual_prepare())
-            self.policy["audio_speed_renewal"]["pilot_source"] = limited
+            del self.policy["audio_speed_renewal"]["pilot_source"]
             first = self.pilot.register(actual_prepare())
             live_target.update(first["target_receipt"]["target"])
             proof = first["audio_authorization"]

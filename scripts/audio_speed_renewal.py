@@ -12,6 +12,11 @@ from audio_rework import BUDGET, budget, scope
 
 
 SPEED_METHOD = "rms-184-10ms-trim-outer-silence"
+SPEED_METHODS = (
+    SPEED_METHOD,
+    "rms-dbfs-minus40-10ms-trim-outer-silence",
+    "dbfs-minus45-trim-outer-silence",
+)
 SPEED_UNIT = "pronounced_han_characters/second"
 REFERENCE_FIELDS = ("reference_id", "reference_characters", "reference_effective_frames", "reference_sample_rate_hz")
 
@@ -44,7 +49,9 @@ def qualify(criterion, outcome, defect, measurement, execution_refs, review_refs
             or not all(qualifies_integer(frozen.get(k)) for k in REFERENCE_FIELDS[1:])
             or frozen.get("measurement_unit") != SPEED_UNIT or frozen.get("minimum_ratio_bps") != target):
         raise ValueError("speed renewal needs the structured reference frozen before execution")
-    if (measurement.get("method") != SPEED_METHOD or measurement.get("minimum_ratio_bps") != target
+    method = frozen.get("method", SPEED_METHOD)
+    if (method not in SPEED_METHODS or measurement.get("method") != method
+            or measurement.get("minimum_ratio_bps") != target
             or measurement.get("measurement_unit") != SPEED_UNIT
             or any(measurement.get(k) != frozen[k] or type(measurement.get(k)) is not type(frozen[k])
                    for k in REFERENCE_FIELDS)):
@@ -66,10 +73,14 @@ def qualify(criterion, outcome, defect, measurement, execution_refs, review_refs
         origins = [executed.get(key) for key in ("job_id", "reused_from") if executed.get(key) is not None]
         if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", name) or name in names
                 or name != executed.get("slot_id") or name != part.get("slot_id")
-                or not qualifies_integer(count) or not valid_hash(digest) or digest == artifact or digest in hashes
+                or not qualifies_integer(count) or not valid_hash(digest) or digest in hashes
+                or (digest == artifact and len(segments) != 1)
                 or digest != executed.get("sha256") or f"sha256:{digest}" not in execution_refs
                 or len(origins) != 1 or not isinstance(origins[0], str) or not origins[0].strip()):
             raise ValueError("the measurement must bind each unique native slot and original job or reuse receipt")
+        if digest == artifact and any(part.get(field) != measurement.get(field)
+                                      for field in ("effective_frames", "sample_rate_hz")):
+            raise ValueError("the same whole-slot artifact must have the same measured time")
         names.append(name)
         hashes.append(digest)
         counts.append(count)
