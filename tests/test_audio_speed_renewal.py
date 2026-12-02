@@ -146,18 +146,20 @@ class SpeedRenewalTest(unittest.TestCase):
         ticket = {k: v for k, v in expected.items() if k not in ("run_id", "comment_id")}
         allows = []
         window = self.window(expected["run_id"])
-        def authorize(value):
+        def authorize(value, original):
             allows.append(value)
-            return window
+            self.assertEqual(original, ticket)
+            return {"window": window}
+        launcher = str(Path(__file__).resolve().with_name("fixture-run"))
         with patch("audio_speed_slots.subprocess.run", return_value=CompletedProcess(
             [], 0, stdout=json.dumps({"audio_speed_ticket": ticket})
         )) as command:
-            reply = answer_ticket(query, expected, authorize, "/managed/project/run")
+            reply = answer_ticket(query, expected, authorize, launcher)
             self.assertEqual(allows, [expected])
             self.assertEqual(verify_ticket_reply(query, reply), {**ticket, "window": window})
             with self.assertRaisesRegex(ValueError, "unexpected"):
-                answer_ticket(dict(query, issue_id="other"), expected, authorize, "/managed/project/run")
+                answer_ticket(dict(query, issue_id="other"), expected, authorize, launcher)
             command.assert_called_once()
-            self.assertEqual(command.call_args.args[0], ["/managed/project/run", "audio-speed-ticket", expected["registration_id"]])
+            self.assertEqual(command.call_args.args[0], [launcher, "audio-speed-ticket", expected["registration_id"]])
         with self.assertRaisesRegex(ValueError, "not bound"):
             verify_ticket_reply(request_ticket(expected), reply)

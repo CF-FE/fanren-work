@@ -334,7 +334,8 @@ class Pilot:
             row = conn.execute("SELECT prepare, snapshot FROM fanren_outcome_units WHERE id=?", (identifier,)).fetchone()
             target = conn.execute("""SELECT receipt FROM fanren_outcome_outbox
                 WHERE id=? AND operation='target' AND receipt IS NOT NULL""", (identifier,)).fetchone()
-        proof = json.loads(row["prepare"]).get("audio_authorization") if row else None
+        preparation = json.loads(row["prepare"]) if row else {}
+        proof = preparation.get("audio_authorization")
         if not proof or proof["role"] != "speed_renewal" or target is None:
             return None
         applied = self.confirmed_registration(identifier)
@@ -343,9 +344,15 @@ class Pilot:
             return None
         site = Site.model_validate_json(row["snapshot"])
         self.check_audio_application(identifier, {"kind": "application", **application})
+        frozen = json.loads(target["receipt"])["target"]
+        current = self.current(identifier, "/outcome")
+        fields = ("registration_id", "project_id", "registration_revision", "frozen_at")
+        if current["status"] != "pending" or any(current["target"][k] != frozen[k] for k in fields):
+            raise ValueError("the exact live target no longer matches this unexecuted speed registration")
         return {"registration_id": identifier, "registration_revision": applied["revision"],
-                "target_revision": json.loads(target["receipt"])["target"]["registration_revision"],
+                "target_revision": frozen["registration_revision"],
                 "workspace_id": site.workspace_id, "project_id": site.project_id, "issue_id": site.task_id,
+                "thread_id": site.origin.parent_comment_id, "producer_id": preparation["producer_id"],
                 "unit_id": site.unit_id, "artifact_version": site.target_version, "grant_id": proof["authority_key"],
                 "scope": audio_scope(site.facts), **proof["renewal"]}
 

@@ -127,6 +127,18 @@ def policy_receipt(thread, before):
     ref = f"multica:{thread.site.origin.instance_id}:{issue_id}:comment:{comment_id}"
     if digest != pin["sha256"] or ref != thread.site.facts["action_authorization_ref"]:
         raise ValueError("speed renewal refers to a different standing policy")
+    from audio_authorization import decode_stored
+    for update in rows:
+        if (update["issue_id"], update["author_id"], update["author_type"]) != (issue_id, record["author_id"], record["author_type"]) \
+                or update.get("deleted_at") or instant(update["created_at"]) < instant(record["created_at"]):
+            continue
+        document = thread.document(update)
+        if document and comment_id in document:
+            fields = decode_stored(document)
+            if (fields.get("kind"), fields.get("state")) == ("authorization", "revoked") and any(
+                fields.get(key) in (comment_id, ref) for key in ("authorization_comment_id", "approval_ref")
+            ):
+                raise ValueError("the standing audio speed authorization was revoked")
     return {"ref": ref, "actor_id": record["author_id"], "actor_type": record["author_type"],
             "created_at": record["created_at"], "sha256": digest}
 

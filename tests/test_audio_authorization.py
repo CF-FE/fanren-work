@@ -490,11 +490,18 @@ class AudioAuthorizationTest(unittest.TestCase):
                                                                           '"artifact_version": "v3"')
             return raw
 
-        with patch.object(self.pilot, "current", side_effect=lambda _id, path: (
-            dict(status="not_met", reference=allow) if path == "/outcome" else
-            dict(current=True, reference=allow, observation=result)
-        )):
+        live_target = {}
+        def live_read(identifier, path):
+            if identifier != prior_id:
+                self.assertEqual(path, "/outcome")
+                return dict(status="pending", target=live_target)
+            if path == "/outcome":
+                return dict(status="not_met", reference=allow)
+            return dict(current=True, reference=allow, observation=result)
+
+        with patch.object(self.pilot, "current", side_effect=live_read):
             first = self.pilot.register(actual_prepare())
+            live_target.update(first["target_receipt"]["target"])
             proof = first["audio_authorization"]
             self.assertEqual(proof["renewal"]["indexes"], [0])
             self.assertEqual(proof["renewal"]["reuse"], {"1": hashes[2]})
@@ -526,6 +533,18 @@ class AudioAuthorizationTest(unittest.TestCase):
                 self.assertGreater(conn.execute("SELECT count(*) FROM outbox WHERE receipt IS NULL").fetchone()[0], 0)
             with patch.object(readonly, "current", side_effect=self.pilot.current.side_effect) as get:
                 self.assertEqual(readonly.speed_ticket(identifier), ticket)
+                self.assertEqual((ticket["thread_id"], ticket["producer_id"]), (ROOT_ID, LEAD))
+                old_revision = live_target["registration_revision"]
+                live_target["registration_revision"] += 1
+                with self.assertRaisesRegex(ValueError, "exact live target"):
+                    readonly.speed_ticket(identifier)
+                live_target["registration_revision"] = old_revision
+                revoked = uid(125)
+                self.rows[revoked] = row(revoked, OWNER, dict(kind="authorization", state="revoked",
+                                                          authorization_comment_id=policy_id), kind="member", when=AFTER)
+                with self.assertRaisesRegex(ValueError, "standing audio speed authorization was revoked"):
+                    readonly.speed_ticket(identifier)
+                del self.rows[revoked]
                 self.assertEqual(len(self.requests), len(previous_writes))
                 get.side_effect = None
                 get.return_value = {"status": "met", "reference": allow}
