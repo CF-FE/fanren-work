@@ -2,13 +2,15 @@
 
 import json
 import os
+import sqlite3
 import subprocess
+from contextlib import closing, contextmanager
 from pathlib import Path
 from uuid import UUID
 
 import httpx
 
-from decision_service.project_rules import ProjectRules, Site, instant, stable_id
+from decision_service.project_rules import Configuration, ProjectRules, Site, instant, stable_id
 from decision_service.storage import canonical
 from audio_rework import SCENE as AUDIO_SCENE, scope as audio_scope, verify as verify_audio
 from audio_authorization import verify as verify_authorization
@@ -157,12 +159,27 @@ class NativeThread:
         return proof
 
 
+class ReadOnlyProjectRules(ProjectRules):
+    def __init__(self, config, checkpoint):
+        self.config = Configuration.model_validate(config)
+        self.checkpoint = Path(checkpoint)
+
+    @contextmanager
+    def transaction(self):
+        with closing(sqlite3.connect(self.checkpoint.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute("BEGIN")
+            yield conn
+
+
 class Pilot:
-    def __init__(self, config, checkpoint, policy, client):
-        self.rules = ProjectRules(config, checkpoint)
+    def __init__(self, config, checkpoint, policy, client, *, read_only=False):
+        self.rules = (ReadOnlyProjectRules if read_only else ProjectRules)(config, checkpoint)
         self.policy = policy
         self.client = client
         self.root = f"/v2/projects/{uuid(policy['project_id'])}"
+        if read_only:
+            return
         with self.rules.transaction() as conn:
             conn.execute("""CREATE TABLE IF NOT EXISTS fanren_outcome_units (
                 id TEXT PRIMARY KEY, prepare TEXT NOT NULL, selected TEXT, snapshot TEXT NOT NULL
@@ -308,6 +325,9 @@ class Pilot:
             thread.check_audio_authorization(audio_scope(site.facts), occurred, frozen=proof)
 
     def speed_ticket(self, identifier):
+        identifier = uuid(identifier)
+        if not self.policy.get("audio_speed_renewal"):
+            return None
         with self.rules.transaction() as conn:
             row = conn.execute("SELECT prepare, snapshot FROM fanren_outcome_units WHERE id=?", (identifier,)).fetchone()
             target = conn.execute("""SELECT receipt FROM fanren_outcome_outbox
@@ -582,8 +602,10 @@ class Pilot:
         if site.scene == AUDIO_SCENE:
             proof = prep.get("audio_authorization")
             if proof and proof["role"] == "speed_renewal":
-                if speed_policy_receipt(thread, adoption_at) != proof["poster"]:
-                    raise ValueError("the executed renewal must preserve the original policy authorization")
+                # A later stop prevents new tickets. Preserve feedback for an
+                # already adopted and executed action under its frozen permit.
+                if site.facts["action_authorization_ref"] != proof["poster"]["ref"]:
+                    raise ValueError("the executed renewal differs from its frozen policy authorization")
             else:
                 thread.check_audio_authorization(audio_scope(site.facts), adoption_at, valid_until=execution_at,
                                                  frozen=proof, legacy=proof is None)

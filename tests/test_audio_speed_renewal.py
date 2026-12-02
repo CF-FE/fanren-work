@@ -1,6 +1,7 @@
 from pathlib import Path
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -9,20 +10,29 @@ import json
 from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from audio_speed_renewal import SPEED_METHOD, qualify
+from audio_speed_renewal import SPEED_METHOD, SPEED_UNIT, qualify
 from audio_speed_slots import SpeedSlots, answer_ticket, request_ticket, verify_ticket_reply
 
 
 class SpeedRenewalTest(unittest.TestCase):
+    frozen = dict(reference_id="frozen-R1", reference_characters=1, reference_effective_frames=24000,
+                  reference_sample_rate_hz=24000, measurement_unit=SPEED_UNIT, minimum_ratio_bps=9000,
+                  slots=[dict(slot_id="T023_000_010", pronounced_han_characters=1),
+                         dict(slot_id="T023_010_032", pronounced_han_characters=1)])
+    execution_slots = [dict(slot_id="T023_000_010", job_id="job-one", sha256="b" * 64),
+                       dict(slot_id="T023_010_032", reused_from="native:prior-slot", sha256="c" * 64)]
+
     def measurement(self):
         return {
+            **{k: v for k, v in self.frozen.items() if k != "slots"},
             "method": SPEED_METHOD,
-            "minimum_ratio_bps": 9000,
-            "actual_ratio_bps": 7000,
+            "pronounced_han_characters": 2, "sample_rate_hz": 24000, "effective_frames": 80000,
             "artifact_sha256": "a" * 64,
             "segments": [
-                {"sha256": "b" * 64, "actual_ratio_bps": 5500},
-                {"sha256": "c" * 64, "actual_ratio_bps": 9300},
+                {"slot_id": "T023_000_010", "sha256": "b" * 64, "pronounced_han_characters": 1,
+                 "sample_rate_hz": 24000, "effective_frames": 48000},
+                {"slot_id": "T023_010_032", "sha256": "c" * 64, "pronounced_han_characters": 1,
+                 "sample_rate_hz": 24000, "effective_frames": 24000},
             ],
         }
 
@@ -30,7 +40,8 @@ class SpeedRenewalTest(unittest.TestCase):
         details = self.measurement()
         result = qualify("整轮字速至少参考值90%，独立核实原词", "not_met", "fail", details,
                          ["sha256:" + "a" * 64, "sha256:" + "b" * 64, "sha256:" + "c" * 64],
-                         ["sha256:" + "a" * 64], ["第一句。", "第二句。"])
+                         ["sha256:" + "a" * 64], ["第一句。", "第二句。"], frozen=self.frozen,
+                         execution_slots=self.execution_slots)
         self.assertEqual(result["indexes"], [0])
         self.assertEqual(result["artifact_sha256"], "a" * 64)
         self.assertEqual(result["reuse"], {"1": "c" * 64})
@@ -51,25 +62,55 @@ class SpeedRenewalTest(unittest.TestCase):
         for goal, outcome, defect, measurement, execution in cases:
             with self.subTest(goal=goal, outcome=outcome, defect=defect, measurement=measurement):
                 with self.assertRaises(ValueError):
-                    qualify(goal, outcome, defect, measurement, execution, good_refs[:1], ["一。", "二。"])
+                    qualify(goal, outcome, defect, measurement, execution, good_refs[:1], ["一。", "二。"],
+                            frozen=self.frozen, execution_slots=self.execution_slots)
+
+    def test_exact_frame_boundary_and_forged_reference_or_duplicate_slot(self):
+        refs = ["sha256:" + ch * 64 for ch in "abc"]
+        def checked(data):
+            return qualify("整轮字速至少参考值90%", "not_met", "fail", data, refs, refs, ["一。", "二。"],
+                           frozen=self.frozen, execution_slots=self.execution_slots)
+        self.assertEqual(checked(dict(self.measurement(), sample_rate_hz=89999, effective_frames=200000))["indexes"], [0])
+        for data in [dict(self.measurement(), sample_rate_hz=90000, effective_frames=200000),
+                     dict(self.measurement(), sample_rate_hz=90001, effective_frames=200000),
+                     dict(self.measurement(), measurement_unit="words/minute", reference_id="different"),
+                     dict(self.measurement(), effective_frames=20000, actual_ratio_bps=8000),
+                     dict(self.measurement(), segments=[self.measurement()["segments"][0]] * 2)]:
+            with self.assertRaises(ValueError):
+                checked(data)
+
+    @staticmethod
+    def window(run_id, *, expired=False):
+        now = datetime.now(timezone.utc)
+        return dict(run_id=run_id, status="open", window_id="original-gpu-window",
+                    not_before=(now-timedelta(minutes=2)).isoformat(),
+                    expires_at=(now+timedelta(minutes=-1 if expired else 2)).isoformat())
 
     def test_win_ledger_never_claims_reused_or_unknown_previous_slot_twice(self):
         registration = str(UUID(int=101))
         ticket = dict(registration_id=registration, grant_id=str(UUID(int=100)), indexes=[0],
                       registration_revision=4, target_revision=2,
+                      slot_ids=["slot-one", "slot-two"], window=self.window("native-run"),
                       scope=dict(max_generation_per_segment=1, segments=["一。", "二。"], voice_reference="C053"),
                       adjustments={"0": "只改首句句内停连"})
         with TemporaryDirectory() as directory:
             state = Path(directory) / "winslots.sqlite"
             runner = SpeedSlots(state, lambda _: ticket)
             with self.assertRaisesRegex(ValueError, "does not authorize"):
-                runner.claim(registration, 1)
+                runner.claim(registration, "slot-two")
+            original_window = ticket["window"]
+            ticket["window"] = self.window("native-run", expired=True)
+            with self.assertRaisesRegex(ValueError, "expired"):
+                runner.claim(registration, "slot-one")
+            ticket["window"] = original_window
             with ThreadPoolExecutor(max_workers=2) as pool:
-                results = list(pool.map(lambda _: runner.claim(registration, 0), range(2)))
+                results = list(pool.map(lambda _: runner.claim(registration, "slot-one"), range(2)))
             self.assertEqual(sorted(result["status"] for result in results), ["claimed", "existing"])
             self.assertIsNone(next(x for x in results if x["status"] == "existing")["job_id"])
             runner.record_job(next(x for x in results if x["status"] == "claimed"), "original-win-job")
-            self.assertEqual(SpeedSlots(state, lambda _: ticket).claim(registration, 0)["job_id"], "original-win-job")
+            self.assertEqual(SpeedSlots(state, lambda _: ticket).claim(registration, "slot-one")["job_id"], "original-win-job")
+            self.assertEqual(SpeedSlots(state, lambda _: None).lookup(registration, ticket["grant_id"], 0)["job_id"],
+                             "original-win-job")
             with self.assertRaisesRegex(ValueError, "does not match"):
                 runner.record_job(results[0], "second-win-job")
 
@@ -80,14 +121,19 @@ class SpeedRenewalTest(unittest.TestCase):
         query = request_ticket(expected)
         ticket = {k: v for k, v in expected.items() if k not in ("run_id", "comment_id")}
         allows = []
+        window = self.window(expected["run_id"])
+        def authorize(value):
+            allows.append(value)
+            return window
         with patch("audio_speed_slots.subprocess.run", return_value=CompletedProcess(
             [], 0, stdout=json.dumps({"audio_speed_ticket": ticket})
         )) as command:
-            reply = answer_ticket(query, expected, allows.append, "/managed/project/run")
+            reply = answer_ticket(query, expected, authorize, "/managed/project/run")
             self.assertEqual(allows, [expected])
-            self.assertEqual(verify_ticket_reply(query, reply), ticket)
+            self.assertEqual(verify_ticket_reply(query, reply), {**ticket, "window": window})
             with self.assertRaisesRegex(ValueError, "unexpected"):
-                answer_ticket(dict(query, issue_id="other"), expected, allows.append, "/managed/project/run")
+                answer_ticket(dict(query, issue_id="other"), expected, authorize, "/managed/project/run")
             command.assert_called_once()
+            self.assertEqual(command.call_args.args[0], ["/managed/project/run", "audio-speed-ticket", expected["registration_id"]])
         with self.assertRaisesRegex(ValueError, "not bound"):
             verify_ticket_reply(request_ticket(expected), reply)

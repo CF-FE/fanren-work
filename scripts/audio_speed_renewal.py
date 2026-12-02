@@ -1,6 +1,7 @@
 """Derive the next bounded audio repair from a confirmed speed failure."""
 
 from decimal import Decimal
+from fractions import Fraction
 import hashlib
 import re
 from uuid import UUID
@@ -10,42 +11,77 @@ from audio_rework import budget, scope
 
 
 SPEED_METHOD = "rms-184-10ms-trim-outer-silence"
+SPEED_UNIT = "pronounced_han_characters/second"
+REFERENCE_FIELDS = ("reference_id", "reference_characters", "reference_effective_frames", "reference_sample_rate_hz")
 
 
-def qualify(criterion, outcome, defect, measurement, execution_refs, review_refs, segments):
+def qualifies_integer(value):
+    return type(value) is int and 0 < value <= 2**53
+
+
+def timing_ratio(timing, count, standard):
+    frames, rate = timing.get("effective_frames"), timing.get("sample_rate_hz")
+    if (timing.get("pronounced_han_characters") != count or type(timing.get("pronounced_han_characters")) is not int
+            or not all(qualifies_integer(value) for value in (frames, rate))):
+        raise ValueError("speed evidence needs frozen spoken characters and real effective frames")
+    ratio = Fraction(count * rate * standard["reference_effective_frames"] * 10000,
+                     frames * standard["reference_characters"] * standard["reference_sample_rate_hz"])
+    display = timing.get("actual_ratio_bps")
+    if display is not None and (type(display) is not int or display != ratio.numerator // ratio.denominator):
+        raise ValueError("reported speed does not match the exact input timing")
+    return ratio
+
+
+def qualify(criterion, outcome, defect, measurement, execution_refs, review_refs, segments, *,
+            frozen=None, execution_slots=None):
     thresholds = re.findall(r"(?:语速|字速)(?:至少|不低于|≥)参考值\s*(\d{1,3}(?:\.\d{1,2})?)\s*[%％]", criterion)
     if len(thresholds) != 1 or not (target := int(Decimal(thresholds[0]) * 100)):
         raise ValueError("speed renewal requires one explicit, frozen reference speed")
     if (outcome, defect) != ("not_met", "fail") or not isinstance(measurement, dict):
         raise ValueError("speed renewal needs the independent direct speed failure")
-    if measurement.get("method") != SPEED_METHOD or measurement.get("minimum_ratio_bps") != target:
+    if (not isinstance(frozen, dict) or not isinstance(frozen.get("reference_id"), str) or not frozen["reference_id"].strip()
+            or not all(qualifies_integer(frozen.get(k)) for k in REFERENCE_FIELDS[1:])
+            or frozen.get("measurement_unit") != SPEED_UNIT or frozen.get("minimum_ratio_bps") != target):
+        raise ValueError("speed renewal needs the structured reference frozen before execution")
+    if (measurement.get("method") != SPEED_METHOD or measurement.get("minimum_ratio_bps") != target
+            or measurement.get("measurement_unit") != SPEED_UNIT
+            or any(measurement.get(k) != frozen[k] or type(measurement.get(k)) is not type(frozen[k])
+                   for k in REFERENCE_FIELDS)):
         raise ValueError("speed evidence does not match the frozen threshold and measurement method")
-    ratio = measurement.get("actual_ratio_bps")
-    if type(ratio) is not int or not 0 <= ratio < target:
-        raise ValueError("the scoped artifact did not fail the frozen speed target")
     artifact = measurement.get("artifact_sha256")
     if (not valid_hash(artifact) or f"sha256:{artifact}" not in execution_refs
             or f"sha256:{artifact}" not in review_refs):
         raise ValueError("speed measurement is not bound to the executed and reviewed artifact")
-    parts = measurement.get("segments")
-    if not isinstance(parts, list) or not segments or len(parts) != len(segments):
-        raise ValueError("measure each of the original segments in its frozen order")
-    failed, reuse = [], {}
-    for index, part in enumerate(parts):
-        if not isinstance(part, dict):
-            raise ValueError("missing segment timing evidence")
-        digest, speed = part.get("sha256"), part.get("actual_ratio_bps")
-        if (not valid_hash(digest) or f"sha256:{digest}" not in execution_refs
-                or type(speed) is not int or speed < 0):
-            raise ValueError("segment timing evidence does not match the executed audio")
+    parts, slots = measurement.get("segments"), frozen.get("slots")
+    if not segments or not all(isinstance(rows, list) and len(rows) == len(segments)
+                               for rows in (parts, slots, execution_slots)):
+        raise ValueError("measure each of the original execution slots in its frozen order")
+    failed, reuse, names, hashes, counts = [], {}, [], [], []
+    for index, (slot, executed, part) in enumerate(zip(slots, execution_slots, parts)):
+        if not all(isinstance(value, dict) for value in (slot, executed, part)):
+            raise ValueError("missing execution-slot or timing evidence")
+        name, count, digest = slot.get("slot_id"), slot.get("pronounced_han_characters"), part.get("sha256")
+        origins = [executed.get(key) for key in ("job_id", "reused_from") if executed.get(key) is not None]
+        if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", name) or name in names
+                or name != executed.get("slot_id") or name != part.get("slot_id")
+                or not qualifies_integer(count) or not valid_hash(digest) or digest in hashes
+                or digest != executed.get("sha256") or f"sha256:{digest}" not in execution_refs
+                or len(origins) != 1 or not isinstance(origins[0], str) or not origins[0].strip()):
+            raise ValueError("the measurement must bind each unique native slot and original job or reuse receipt")
+        names.append(name)
+        hashes.append(digest)
+        counts.append(count)
+        speed = timing_ratio(part, count, frozen)
         if speed < target:
             failed.append(index)
         else:
             reuse[str(index)] = digest
+    if timing_ratio(measurement, sum(counts), frozen) >= target:
+        raise ValueError("the scoped artifact did not fail the frozen speed target")
     if not failed:
         raise ValueError("no segment was demonstrated to need another generation")
     return {"artifact_sha256": artifact, "minimum_ratio_bps": target,
-            "indexes": failed, "reuse": reuse}
+            "indexes": failed, "reuse": reuse, "slot_ids": names}
 
 
 def valid_hash(value):
@@ -109,6 +145,8 @@ def authorization(pilot, thread, before, *, allow_newer_review=False):
                                                        "voice_reference", "transcript_revision")
     ):
         raise ValueError("speed renewal must preserve frozen words, voice and segment boundaries")
+    if site.facts.get("speed_standard") != prior.facts.get("speed_standard"):
+        raise ValueError("speed renewal cannot replace the prior frozen reference")
     state = pilot.current(site.prior_registration_id, "/outcome")
     reference = state.get("reference")
     if (state.get("status") != "not_met" or not reference
@@ -137,7 +175,8 @@ def authorization(pilot, thread, before, *, allow_newer_review=False):
         raise ValueError("the confirmed outcome does not match the original producer and reviewer records")
     renewal = qualify(prior.success_criteria, result["outcome"], review["checks"]["target_defect"],
                       review.get("speed_measurement"), execution["evidence_refs"], review["evidence_refs"],
-                      old_budget["segments"])
+                      old_budget["segments"], frozen=prior.facts.get("speed_standard"),
+                      execution_slots=execution.get("speed_slots"))
     renewal["adjustments"] = adjustments_for(site.facts.get("speed_adjustments"),
                                               prior.facts.get("speed_adjustments"), renewal["indexes"])
     renewal["source_registration_id"] = site.prior_registration_id

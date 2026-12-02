@@ -59,6 +59,7 @@ def main():
     register.add_argument("--require-outcome", action="store_true")
     subcommands.add_parser("record").add_argument("registration_id")
     subcommands.add_parser("flush").add_argument("--registration-id")
+    subcommands.add_parser("audio-speed-ticket").add_argument("registration_id")
     preview = subcommands.add_parser("preview")
     preview.add_argument("--draft-ref", required=True)
     subcommands.add_parser("pilot-recall").add_argument("--cursor")
@@ -68,7 +69,7 @@ def main():
     args = parser.parse_args()
     pilot_requested = args.command in PILOT_COMMANDS
     online = not args.offline and args.pilot_config is not None
-    if pilot_requested or (online and args.command in ("register", "record", "flush")):
+    if pilot_requested or args.command == "audio-speed-ticket" or (online and args.command in ("register", "record", "flush")):
         if not online:
             parser.error("the outcome pilot requires the enabled online host binding")
         from cover_outcome import Pilot, project_client
@@ -76,12 +77,14 @@ def main():
         import sqlite3
         try:
             binding, pilot = [json.loads(path.read_text(encoding="utf-8")) for path in (args.config, args.pilot_config)]
-            value = {} if args.command in ("pilot-flush", "flush") else json.load(sys.stdin)
+            value = {} if args.command in ("pilot-flush", "flush", "audio-speed-ticket") else json.load(sys.stdin)
             if args.command in ("pilot-recall", "pilot-register"):
                 project_snapshot(value["snapshot"])
             with project_client() as client:
-                tool = Pilot(binding, args.checkpoint, pilot, client)
-                if args.command == "pilot-recall":
+                tool = Pilot(binding, args.checkpoint, pilot, client, read_only=args.command == "audio-speed-ticket")
+                if args.command == "audio-speed-ticket":
+                    output = {"audio_speed_ticket": tool.speed_ticket(args.registration_id)}
+                elif args.command == "pilot-recall":
                     output = tool.recall(value, args.cursor)
                 elif args.command == "pilot-register":
                     output = tool.register(value)
@@ -121,8 +124,6 @@ def main():
                     if rc == 0:
                         try:
                             output["direct_outcome"] = tool.recover_outcomes(args.registration_id)
-                            if args.command == "flush" and args.registration_id and (ticket := tool.speed_ticket(args.registration_id)):
-                                output["audio_speed_ticket"] = ticket
                         except (KeyError, ValueError, OSError, sqlite3.Error, subprocess.SubprocessError, httpx.HTTPError) as error:
                             output["direct_outcome"] = {"status": "pending",
                                 "reason": type(error).__name__ if isinstance(error, httpx.HTTPError) else str(error)}
