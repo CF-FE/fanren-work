@@ -40,6 +40,11 @@ def project_snapshot(value):
     return cover_snapshot(value)
 
 
+def requires_audio_authorization(snapshot):
+    from audio_rework import BUDGET, SCENE as AUDIO_SCENE
+    return snapshot["scene"] == AUDIO_SCENE and any(key in snapshot["facts"] for key in BUDGET)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
@@ -70,7 +75,7 @@ def main():
         import httpx
         import sqlite3
         try:
-            binding, pilot = [json.loads(path.read_text()) for path in (args.config, args.pilot_config)]
+            binding, pilot = [json.loads(path.read_text(encoding="utf-8")) for path in (args.config, args.pilot_config)]
             value = {} if args.command in ("pilot-flush", "flush") else json.load(sys.stdin)
             if args.command in ("pilot-recall", "pilot-register"):
                 project_snapshot(value["snapshot"])
@@ -94,11 +99,17 @@ def main():
                     elif args.recall_only or ((source is not None or args.require_outcome) and business is None):
                         raise ValueError("a valid new original preparation is required for outcome recall")
                     elif business is None:
+                        if requires_audio_authorization(snapshot):
+                            raise ValueError("scoped audio authorization requires its original preparation and online target")
                         return original(args, snapshot)
                     else:
                         result = tool.register(business)
                         output = {**result["registration"], "direct_outcome": result["target_receipt"]}
+                        if "audio_authorization" in result:
+                            output["audio_authorization"] = result["audio_authorization"]
                 elif args.command in ("record", "flush"):
+                    if args.command == "record":
+                        tool.check_audio_application(args.registration_id, value)
                     rc, raw_output = original(args, value, capture=True)
                     try:
                         output = json.loads(raw_output)
@@ -132,6 +143,8 @@ def main():
             if args.command == "register" and (args.recall_only or args.outcome_source is not None or args.require_outcome):
                 raise ValueError("outcome recall requires the enabled online host binding")
             value = project_snapshot(value)
+            if args.command == "register" and requires_audio_authorization(value):
+                raise ValueError("scoped audio authorization requires an online host binding")
     except ValueError as error:
         parser.error(str(error))
     return original(args, value)
