@@ -326,6 +326,37 @@ class AudioAuthorizationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no structured or historically verified"):
             check_pair(actual, review)
 
+    def test_speed_renewal_reuses_only_the_frozen_digest_from_the_actual_predecessor(self):
+        from audio_speed_renewal import check_renewal_slots
+
+        self.relay()
+        saved = self.pilot.register(self.prepare())
+        identifier = saved["target_receipt"]["target"]["registration_id"]
+        with self.pilot.rules.transaction() as conn:
+            _, _, prior = self.pilot.state(conn, identifier)
+        current = Site.model_validate(dict(prior, target_version="v3", prior_registration_id=identifier))
+        thread = NativeThread(self.policy, current)
+        execution, adoption = uid(147), uid(148)
+        event = dict(unit_id=current.unit_id, artifact_version=prior["target_version"], registration_id=identifier)
+        self.rows[execution] = row(execution, LEAD, dict(event, kind="execution"), when=AFTER)
+        self.rows[adoption] = row(adoption, LEAD, dict(event, kind="adoption"), when=AFTER)
+        digest = "a" * 64
+        preparation = dict(audio_authorization=dict(role="speed_renewal", renewal=dict(
+            source_registration_id=identifier, slot_ids=["first", "second"], indexes=[1], reuse={"0": digest})))
+        reused = dict(slot_id="first", sha256=digest, reused_from=ref(execution))
+        generated = dict(slot_id="second", sha256="b" * 64, job_id="new-original-job")
+        prior_action = dict(evidence_refs=[ref(execution), ref(adoption)], occurred_at=AFTER)
+        with patch.object(self.pilot, "confirmed_registration", return_value={"first_effective_action": prior_action}):
+            check_renewal_slots(self.pilot, thread, preparation, [reused, generated])
+            for wrong in (
+                [dict(reused, reused_from=ref(adoption)), generated],
+                [dict(reused, sha256="c" * 64), generated],
+                [dict(reused, reused_from=ref(uid(149))), generated],
+                [reused, dict(generated, reused_from=ref(execution))],
+            ):
+                with self.subTest(slots=wrong), self.assertRaises(ValueError):
+                    check_renewal_slots(self.pilot, thread, preparation, wrong)
+
     def pin_native_approval(self):
         self.rows[ORIGINAL]["content"] = "批准同一话轮两片各一次，沿用原词原声线。"
         self.policy["audio_native_approvals"] = {ref(ORIGINAL): dict(
