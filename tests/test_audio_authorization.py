@@ -186,6 +186,59 @@ class AudioAuthorizationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "host pin"):
             self.pilot.prepare(self.prepare())
 
+    def test_native_and_private_aliases_share_the_same_budget_in_either_order(self):
+        sentinel = "Sentinel_" + "b" * 32
+        self.rows[ORIGINAL] = row(ORIGINAL, OWNER, dict(GRANT, instructions=[sentinel]), kind="member")
+        self.relay(approval_ref=sentinel)
+        self.policy["audio_external_approvals"] = {sentinel: dict(
+            original=dict(ref=sentinel, actor_id=OWNER, actor_type="member", session_ref="fixture-session",
+                          created_at=AT, raw_text="仅两片各一次"), grant=GRANT,
+            attestation=dict(comment_id=ORIGINAL, sha256=digest(self.rows[ORIGINAL]["content"])))}
+        for first, second in ((ORIGINAL, COPY), (COPY, ORIGINAL)):
+            with self.subTest(first=first):
+                pilot = Pilot(self.pilot.rules.config.model_dump(),
+                              self.pilot.rules.checkpoint.with_name(f"{first}.sqlite"), self.policy, self.pilot.client)
+                previous = snapshot()
+                previous.update(question_key="closed previous round", target_version="v1")
+                self.snap["prior_registration_id"] = pilot.rules.register(previous)["registration_id"]
+                self.snap["question_key"] = "first via " + first
+                self.snap["facts"]["action_authorization_ref"] = ref(first)
+                receipt = pilot.register(self.prepare())
+                self.assertEqual(pilot.register(self.prepare()), receipt)
+                before = len(self.requests)
+                self.snap["question_key"] = "retry under a different origin"
+                self.snap["facts"]["action_authorization_ref"] = ref(second)
+                with self.assertRaisesRegex(ValueError, "already belongs"):
+                    pilot.register(self.prepare())
+                self.assertEqual(len(self.requests), before)
+                with pilot.rules.transaction() as conn:
+                    self.assertEqual(conn.execute("SELECT count(*) FROM fanren_audio_authorization_uses").fetchone()[0], 1)
+
+    def test_historical_rate_uses_unchanged_preexisting_original_role_record(self):
+        from audio_speed_renewal import carried_standard, SPEED_UNIT
+
+        prior_id, comment = uid(130), uid(131)
+        self.rows[comment] = row(comment, REVIEW, {})
+        self.rows[comment]["content"] = "原验收标准：47个发音字 / 10.95秒，90%。"
+        standard = dict(reference_id=ref(comment), reference_characters=47, reference_sample_rate_hz=24000,
+                        reference_effective_frames=262800, measurement_unit=SPEED_UNIT, minimum_ratio_bps=9000)
+        self.policy["audio_prior_speed_standards"] = {prior_id: dict(
+            comment_id=comment, sha256=digest(self.rows[comment]["content"]), standard=standard,
+            transcript_sha256=self.snap["facts"]["transcript_sha256"])}
+        frozen = Site.model_validate(self.snap)
+        preparation = dict(producer_id=LEAD, reviewer_id=REVIEW)
+        thread = NativeThread(self.policy, frozen)
+        self.assertEqual(carried_standard(thread, prior_id, preparation), (standard, ref(comment)))
+        self.assertNotIn("speed_standard", thread.site.facts)
+        with self.assertRaisesRegex(ValueError, "no structured or historically verified"):
+            carried_standard(thread, uid(132), preparation)
+        self.rows[comment]["updated_at"] = LATER
+        with self.assertRaisesRegex(ValueError, "unchanged original-role"):
+            carried_standard(thread, prior_id, preparation)
+        self.rows[comment].update(created_at=AFTER, updated_at=AFTER)
+        with self.assertRaisesRegex(ValueError, "before this decision"):
+            carried_standard(thread, prior_id, preparation)
+
     def pin_native_approval(self):
         self.rows[ORIGINAL]["content"] = "批准同一话轮两片各一次，沿用原词原声线。"
         self.policy["audio_native_approvals"] = {ref(ORIGINAL): dict(
@@ -362,7 +415,7 @@ class AudioAuthorizationTest(unittest.TestCase):
         hashes = [ch * 64 for ch in "abc"]
         refs = ["sha256:" + item for item in hashes]
         fields = dict(artifact_version="v2", unit_id=prior["unit_id"], audio_scope=scope(prior["facts"]))
-        self.rows[execution_id] = row(execution_id, LEAD, dict(fields, kind="execution", evidence_refs=refs,
+        self.rows[execution_id] = row(execution_id, LEAD, dict(fields, kind="execution", evidence_refs=refs, speed_artifact_sha256=hashes[0],
             speed_slots=[dict(slot_id="slot-one", sha256=hashes[1], job_id="old-a"),
                          dict(slot_id="slot-two", sha256=hashes[2], reused_from="native:old-b")]))
         measurement = dict(common, method=SPEED_METHOD, artifact_sha256=hashes[0],

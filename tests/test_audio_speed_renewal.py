@@ -41,7 +41,7 @@ class SpeedRenewalTest(unittest.TestCase):
         result = qualify("整轮字速至少参考值90%，独立核实原词", "not_met", "fail", details,
                          ["sha256:" + "a" * 64, "sha256:" + "b" * 64, "sha256:" + "c" * 64],
                          ["sha256:" + "a" * 64], ["第一句。", "第二句。"], frozen=self.frozen,
-                         execution_slots=self.execution_slots)
+                         execution_slots=self.execution_slots, execution_artifact_sha256="a" * 64)
         self.assertEqual(result["indexes"], [0])
         self.assertEqual(result["artifact_sha256"], "a" * 64)
         self.assertEqual(result["reuse"], {"1": "c" * 64})
@@ -63,15 +63,16 @@ class SpeedRenewalTest(unittest.TestCase):
             with self.subTest(goal=goal, outcome=outcome, defect=defect, measurement=measurement):
                 with self.assertRaises(ValueError):
                     qualify(goal, outcome, defect, measurement, execution, good_refs[:1], ["一。", "二。"],
-                            frozen=self.frozen, execution_slots=self.execution_slots)
+                            frozen=self.frozen, execution_slots=self.execution_slots, execution_artifact_sha256="a" * 64)
 
     def test_exact_frame_boundary_and_forged_reference_or_duplicate_slot(self):
         refs = ["sha256:" + ch * 64 for ch in "abc"]
         def checked(data):
             return qualify("整轮字速至少参考值90%", "not_met", "fail", data, refs, refs, ["一。", "二。"],
-                           frozen=self.frozen, execution_slots=self.execution_slots)
+                           frozen=self.frozen, execution_slots=self.execution_slots, execution_artifact_sha256="a" * 64)
         self.assertEqual(checked(dict(self.measurement(), sample_rate_hz=89999, effective_frames=200000))["indexes"], [0])
-        for data in [dict(self.measurement(), sample_rate_hz=90000, effective_frames=200000),
+        for data in [dict(self.measurement(), artifact_sha256="c" * 64),
+                     dict(self.measurement(), sample_rate_hz=90000, effective_frames=200000),
                      dict(self.measurement(), sample_rate_hz=90001, effective_frames=200000),
                      dict(self.measurement(), measurement_unit="words/minute", reference_id="different"),
                      dict(self.measurement(), effective_frames=20000, actual_ratio_bps=8000),

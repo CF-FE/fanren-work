@@ -466,7 +466,7 @@ class Pilot:
             saved.append(result)
         return saved
 
-    def reserve_audio_authorization(self, conn, identifier, origin_ref):
+    def check_audio_authorization_available(self, conn, origin_ref):
         used = conn.execute("SELECT 1 FROM fanren_audio_authorization_uses WHERE origin_ref=?", (origin_ref,)).fetchone()
         historical = conn.execute("""SELECT 1 FROM fanren_outcome_units
             WHERE json_extract(prepare, '$.audio_authorization') IS NULL
@@ -474,7 +474,24 @@ class Pilot:
               AND json_extract(snapshot, '$.facts.action_authorization_ref')=?""", (AUDIO_SCENE, origin_ref)).fetchone()
         if used or historical:
             raise ValueError("the original audio approval already belongs to a frozen registration; recover that registration")
-        conn.execute("INSERT INTO fanren_audio_authorization_uses VALUES (?,?)", (origin_ref, identifier))
+
+    def reserve_audio_proof(self, conn, identifier, proof):
+        origin = proof["origin"]
+        key = proof.get("authority_key", origin["ref"])
+        refs = {key}
+        if attestation := origin.get("attestation"):
+            refs.add(attestation["ref"])
+        elif not proof.get("authority_key"):
+            origin_comment = origin["ref"].rpartition(":comment:")[2]
+            for private in self.policy.get("audio_external_approvals", {}).values():
+                pinned = private["attestation"]
+                if (pinned["comment_id"], pinned["sha256"], private["original"]["actor_id"]) == (
+                    origin_comment, origin["sha256"], origin["actor_id"]
+                ):
+                    refs.add(private["original"]["ref"])
+        for ref in sorted(refs):
+            self.check_audio_authorization_available(conn, ref)
+        conn.execute("INSERT INTO fanren_audio_authorization_uses VALUES (?,?)", (key, identifier))
 
     def register(self, raw):
         site, preparation = self.prepare(raw)
@@ -485,6 +502,8 @@ class Pilot:
             refs = [proof["poster"]["ref"], proof["origin"]["ref"]]
             if attestation := proof["origin"].get("attestation"):
                 refs.append(attestation["ref"])
+            if historic := proof.get("renewal", {}).get("historical_standard_ref"):
+                refs.append(historic)
             staged["evidence_refs"] = list(dict.fromkeys([*staged["evidence_refs"], *refs]))
         selected = raw.get("source_reference")
         with self.rules.transaction() as conn:
@@ -533,8 +552,7 @@ class Pilot:
                 conn.execute("INSERT INTO fanren_outcome_units VALUES (?,?,?,?)",
                              (identifier, canonical(preparation), canonical(selected), canonical(staged)))
                 if authorization := preparation.get("audio_authorization"):
-                    self.reserve_audio_authorization(conn, identifier,
-                                                     authorization.get("authority_key", authorization["origin"]["ref"]))
+                    self.reserve_audio_proof(conn, identifier, authorization)
             saved_snapshot = staged
         result = self.rules.register(saved_snapshot)
         if result["route"] != "v2":

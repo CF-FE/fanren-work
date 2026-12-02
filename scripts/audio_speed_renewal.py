@@ -33,7 +33,7 @@ def timing_ratio(timing, count, standard):
 
 
 def qualify(criterion, outcome, defect, measurement, execution_refs, review_refs, segments, *,
-            frozen=None, execution_slots=None):
+            frozen=None, execution_slots=None, execution_artifact_sha256=None):
     thresholds = re.findall(r"(?:语速|字速)(?:至少|不低于|≥)参考值\s*(\d{1,3}(?:\.\d{1,2})?)\s*[%％]", criterion)
     if len(thresholds) != 1 or not (target := int(Decimal(thresholds[0]) * 100)):
         raise ValueError("speed renewal requires one explicit, frozen reference speed")
@@ -49,7 +49,8 @@ def qualify(criterion, outcome, defect, measurement, execution_refs, review_refs
                    for k in REFERENCE_FIELDS)):
         raise ValueError("speed evidence does not match the frozen threshold and measurement method")
     artifact = measurement.get("artifact_sha256")
-    if (not valid_hash(artifact) or f"sha256:{artifact}" not in execution_refs
+    if (not valid_hash(artifact) or artifact != execution_artifact_sha256
+            or f"sha256:{artifact}" not in execution_refs
             or f"sha256:{artifact}" not in review_refs):
         raise ValueError("speed measurement is not bound to the executed and reviewed artifact")
     parts, slots = measurement.get("segments"), frozen.get("slots")
@@ -64,7 +65,7 @@ def qualify(criterion, outcome, defect, measurement, execution_refs, review_refs
         origins = [executed.get(key) for key in ("job_id", "reused_from") if executed.get(key) is not None]
         if (not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", name) or name in names
                 or name != executed.get("slot_id") or name != part.get("slot_id")
-                or not qualifies_integer(count) or not valid_hash(digest) or digest in hashes
+                or not qualifies_integer(count) or not valid_hash(digest) or digest == artifact or digest in hashes
                 or digest != executed.get("sha256") or f"sha256:{digest}" not in execution_refs
                 or len(origins) != 1 or not isinstance(origins[0], str) or not origins[0].strip()):
             raise ValueError("the measurement must bind each unique native slot and original job or reuse receipt")
@@ -129,6 +130,26 @@ def policy_receipt(thread, before):
             "created_at": record["created_at"], "sha256": digest}
 
 
+def carried_standard(old_thread, source_registration_id, preparation):
+    """Read an existing standard or a host-verified pre-existing native reference."""
+    prior = old_thread.site
+    if "speed_standard" in prior.facts:
+        return prior.facts["speed_standard"], None
+    pin = old_thread.policy.get("audio_prior_speed_standards", {}).get(source_registration_id)
+    if pin is None:
+        raise ValueError("the source has no structured or historically verified speed reference")
+    row = old_thread.comments.get(pin["comment_id"])
+    if (row is None or not old_thread.in_scope(row) or row.get("deleted_at") or row["revision"] != 1
+            or row["author_type"] != "agent"
+            or row["author_id"] not in (preparation["producer_id"], preparation["reviewer_id"])
+            or instant(row.get("updated_at") or row["created_at"]) != instant(row["created_at"])
+            or instant(row["created_at"]) >= instant(prior.observed_at)
+            or hashlib.sha256(row["content"].encode("utf-8")).hexdigest() != pin["sha256"]
+            or pin["transcript_sha256"] != prior.facts["transcript_sha256"]):
+        raise ValueError("the historical reference must match an unchanged original-role record from before this decision")
+    return pin["standard"], old_thread.reference(row["id"])
+
+
 def authorization(pilot, thread, before, *, allow_newer_review=False):
     site = thread.site
     permit = policy_receipt(thread, before)
@@ -145,7 +166,9 @@ def authorization(pilot, thread, before, *, allow_newer_review=False):
                                                        "voice_reference", "transcript_revision")
     ):
         raise ValueError("speed renewal must preserve frozen words, voice and segment boundaries")
-    if site.facts.get("speed_standard") != prior.facts.get("speed_standard"):
+    old_thread = type(thread)(thread.policy, prior)
+    standard, reference_ref = carried_standard(old_thread, site.prior_registration_id, preparation)
+    if site.facts.get("speed_standard") != standard:
         raise ValueError("speed renewal cannot replace the prior frozen reference")
     state = pilot.current(site.prior_registration_id, "/outcome")
     reference = state.get("reference")
@@ -160,7 +183,6 @@ def authorization(pilot, thread, before, *, allow_newer_review=False):
             or result["verification_artifact_version"] != prior.target_version
             or (not allow_newer_review and instant(result["recorded_at"]) > instant(before))):
         raise ValueError("speed renewal requires the exact prior same-product failure before freeze")
-    old_thread = type(thread)(thread.policy, prior)
     execution_id, review_id = result["execution"]["event_id"], result["verification"]["event_id"]
     execution, _ = old_thread.receipt(execution_id, "execution", preparation["producer_id"])
     review, _ = old_thread.receipt(review_id, "verification", preparation["reviewer_id"])
@@ -175,11 +197,14 @@ def authorization(pilot, thread, before, *, allow_newer_review=False):
         raise ValueError("the confirmed outcome does not match the original producer and reviewer records")
     renewal = qualify(prior.success_criteria, result["outcome"], review["checks"]["target_defect"],
                       review.get("speed_measurement"), execution["evidence_refs"], review["evidence_refs"],
-                      old_budget["segments"], frozen=prior.facts.get("speed_standard"),
-                      execution_slots=execution.get("speed_slots"))
+                      old_budget["segments"], frozen=standard,
+                      execution_slots=execution.get("speed_slots"),
+                      execution_artifact_sha256=execution.get("speed_artifact_sha256"))
     renewal["adjustments"] = adjustments_for(site.facts.get("speed_adjustments"),
                                               prior.facts.get("speed_adjustments"), renewal["indexes"])
     renewal["source_registration_id"] = site.prior_registration_id
+    if reference_ref:
+        renewal["historical_standard_ref"] = reference_ref
     authority_key = stable_id("fanren-speed-failure", (*site.identity()[:5], renewal["artifact_sha256"]))
     origin = {"ref": old_thread.reference(review_id), "actor_id": preparation["reviewer_id"],
               "actor_type": "agent", "created_at": result["verification"]["occurred_at"]}
