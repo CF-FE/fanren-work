@@ -20,3 +20,32 @@ python -m decision_service.project_rules --config "$RUN_BINDING" --checkpoint "$
 ```
 
 采用和结果各用原观察及自己的事件版本，可乱序到账。回包未知时沿既有检查点与原号执行 `inspect`、`pending` 或 `flush`。正式启用后首笔沿新原卡核查；历史 CLOU-102、CLOU-114、CLOU-116、CLOU-117 只提供规则与回程对照。
+
+## 在线直接结果试点
+
+仅用在获准后首次开始的本项目自然 `cover.internal_review` 工作单元。原负责人沿本单位的原 Issue 和原评论线程操作，生产调用由 Multica Run 注入原 Agent 凭据。缺在线冻结回执时，该单位仍可沿既有业务路径办理，直接结果试点保持待验，历史或已开始的单位不得补入。
+
+原线程的结构化记录用单独评论保存，正文第一行 `FANREN-ADR005`，之后为一个 JSON 对象。仅使用未编辑的原评论。时间取原生评论创建时刻；有独立的更早原件时仍留原业务证据，当前试点入口使用可按原生时间直接验证的评论事件。负责人事前指定具体执行者和独立核验者，核验者与负责人及执行者各为不同原生 Agent。评论都要带相同的 `unit_id`，以本单位的起始评论为根或祖先。
+
+| 角色与 kind | JSON 中的附加字段与时点 |
+| --- | --- |
+| 负责人 `prepare` | `artifact_version`、`goal_scope`、`criterion`、`acceptance_node`、`producer_id`、`reviewer_id`、`execution_started:false`。准备事项发布时采用和执行尚未发生，后续 `snapshot` 沿同项目、Issue、工作单元、版本及标准。 |
+| 负责人 `adoption` | 实际选定时发布 `artifact_version`、`candidate_id`，保留原业务采用。 |
+| 执行者 `execution` | 实际把该版本交进原线程时发布 `artifact_version`、`adoption_comment_id`、`evidence_refs`。评论保留实际被提交的产物及可复核出处。 |
+| 独立核验者 `verification` | 按事前标准核被提交的实际产物。填 `execution_comment_id`、被核 `artifact_version`、`registration_id` / `registration_revision`、`outcome`、`reason`、`evidence_refs`。`met/not_met` 须包含原件佐证，仍欠查证则留待验。更正原核验另发原生回执并附 `supersedes_revision`。 |
+| 负责人 `version_link` | 跨版时同一单位用既有 `register` 的 `prior_registration_id` 登记后继，填 `from_registration_id`、`to_registration_id`、`goal_scope`；核验评论另带 `version_link_comment_id`。两笔仍以精确产物和同一已冻结目标核对。 |
+| 负责人 `use` | 看见此前结果确实影响本次选择或做法后，填冻结的 `source_reference` 及实际 `applied_effect`。这是原负责人具名声明，佐证沿本次决定及实际动作留在原卡。 |
+
+入口沿现有宿主的 `run`。事前 JSON 使用 `{"snapshot":{...},"prepare_comment_id":"原生评论UUID"}`。先查同场景候选，必要时带 `--cursor` 翻到末页。确要把某结果带入新决定时，向登记输入添加响应中的 `source_reference`，程序会在冻结前核精确修订仍可用并嵌入原决定输入。无合适结果时照常继续。取用与实际作用另走后续回执。
+
+```sh
+~/.config/decision-service/fanren-cover/run pilot-recall < next-cover.json
+~/.config/decision-service/fanren-cover/run pilot-register < next-cover.json
+~/.config/decision-service/fanren-cover/run record "$REGISTRATION_ID" < actual-application.json
+~/.config/decision-service/fanren-cover/run record "$REGISTRATION_ID" < actual-legacy-result.json
+~/.config/decision-service/fanren-cover/run pilot-observe "$REGISTRATION_ID" < verification-ids.json
+~/.config/decision-service/fanren-cover/run pilot-use "$REGISTRATION_ID" < effect-id.json
+~/.config/decision-service/fanren-cover/run pilot-flush "$REGISTRATION_ID"
+```
+
+采用沿原 `record` 写入，采用观察时间与原采用事件一致，采用证据须含对应评论引用。在时间不早于执行的真实业务结果回件内填写既有 `first_effective_action`，时间对应执行评论，证据含执行评论引用。若业务结果当时仍待验，应如实记待验。引用格式为 `multica:tencent:<issue UUID>:comment:<comment UUID>`。核验输入只传 `revision`、`application_registration_revision`、`adoption_comment_id`、`execution_comment_id`、`verification_comment_id`。取用输入传 `registration_revision`、`effect_comment_id`。后台读回作者、原线程、工作单元、事件时点及本地已确认版本回执，使用独立持久出箱。回包未知用 `pilot-flush` 沿同号送回。普通 `register/record/flush`、历史记录、项目统计等沿既有合同。角色确认和真实核验仍由原项目完成。

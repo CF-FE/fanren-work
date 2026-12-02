@@ -1,0 +1,330 @@
+"""Online direct outcome pilot for the original Fanren cover decision entry."""
+
+import json
+import os
+import subprocess
+from pathlib import Path
+from uuid import UUID
+
+import httpx
+
+from decision_service.project_rules import ProjectRules, Site, instant, stable_id
+from decision_service.storage import canonical
+
+
+SCENE = "cover.internal_review"
+MARKER = "FANREN-ADR005"
+
+
+def uuid(value):
+    if not isinstance(value, str) or str(UUID(value)) != value:
+        raise ValueError("expected canonical native UUID")
+    return value
+
+
+def project_client():
+    url = httpx.URL(os.environ["DECISION_PROJECT_SERVICE_URL"])
+    if (url.scheme != "https" or not url.host or url.userinfo or url.query or url.fragment):
+        raise ValueError("pilot service URL must be a trusted HTTPS endpoint")
+    return httpx.Client(base_url=url, headers={"Authorization": f"Bearer {os.environ['DECISION_PROJECT_TOKEN']}"},
+                        timeout=15, follow_redirects=False, trust_env=False)
+
+
+def response(client, method, path, **kwargs):
+    answer = client.request(method, path, **kwargs)
+    if answer.status_code != 200:
+        raise ValueError(f"pilot service {method} returned HTTP {answer.status_code}")
+    result = answer.json()
+    if not isinstance(result, dict):
+        raise ValueError("invalid pilot service response")
+    return result
+
+
+class NativeThread:
+    def __init__(self, pilot, site):
+        cli = Path(os.environ["MULTICA_CLI_PATH"])
+        if not cli.is_absolute() or not os.environ.get("MULTICA_TOKEN"):
+            raise ValueError("the original Multica Run must supply native credentials")
+        self.site = site
+        base = [str(cli), "--workspace-id", pilot["workspace_id"], "issue"]
+        issue = self.query([*base, "get", uuid(site.task_id)])
+        if (issue["id"], issue["project_id"], issue["workspace_id"]) != (
+            site.task_id, site.project_id, site.workspace_id
+        ):
+            raise ValueError("native Issue is outside the pilot project")
+        rows = self.query([*base, "comment", "list", site.task_id, "--thread",
+                           uuid(site.origin.parent_comment_id), "--full"])
+        if not isinstance(rows, list):
+            raise ValueError("invalid original thread response")
+        self.comments = {row["id"]: row for row in rows if row["issue_id"] == site.task_id}
+
+    @staticmethod
+    def query(command):
+        result = subprocess.run([*command, "--output", "json"], capture_output=True, text=True, timeout=20)
+        if result.returncode:
+            raise ValueError("native Issue or thread read failed under the current Run identity")
+        return json.loads(result.stdout)
+
+    def receipt(self, identifier, kind, author):
+        row = self.comments.get(uuid(identifier))
+        if row is None or row["author_type"] != "agent" or row["author_id"] != uuid(author):
+            raise ValueError("native receipt is missing or has a different author")
+        created_at = row["created_at"]
+        if row["revision"] != 1 or instant(row.get("updated_at") or created_at) != instant(created_at):
+            raise ValueError("edited comments cannot establish the original event time")
+        parent = self.site.origin.parent_comment_id
+        current, visited = row, set()
+        while current["id"] != parent:
+            if current["id"] in visited or current.get("parent_id") not in self.comments:
+                raise ValueError("receipt is outside the frozen original thread")
+            visited.add(current["id"])
+            current = self.comments[current["parent_id"]]
+        content = row["content"].strip()
+        if content.startswith("/note\n"):
+            content = content[len("/note\n"):].lstrip()
+        header, _, document = content.partition("\n")
+        if header != MARKER:
+            raise ValueError("missing structured native receipt")
+        fields = json.loads(document)
+        if fields["kind"] != kind or fields["unit_id"] != self.site.unit_id:
+            raise ValueError("native receipt applies to a different action or work unit")
+        if "occurred_at" in fields and instant(fields["occurred_at"]) != instant(created_at):
+            raise ValueError("a different event time needs an independent native original")
+        return fields, created_at
+
+    def reference(self, identifier):
+        return f"multica:{self.site.origin.instance_id}:{self.site.task_id}:comment:{uuid(identifier)}"
+
+
+class Pilot:
+    def __init__(self, config, checkpoint, policy, client):
+        self.rules = ProjectRules(config, checkpoint)
+        self.policy = policy
+        self.client = client
+        self.root = f"/v2/projects/{uuid(policy['project_id'])}"
+        with self.rules.transaction() as conn:
+            conn.execute("""CREATE TABLE IF NOT EXISTS fanren_outcome_units (
+                id TEXT PRIMARY KEY, prepare TEXT NOT NULL, selected TEXT, snapshot TEXT NOT NULL
+            )""")
+            conn.execute("""CREATE TABLE IF NOT EXISTS fanren_outcome_outbox (
+                id TEXT NOT NULL REFERENCES fanren_outcome_units(id), operation TEXT NOT NULL,
+                revision INTEGER NOT NULL, body TEXT NOT NULL, receipt TEXT,
+                PRIMARY KEY (id, operation, revision)
+            )""")
+
+    def prepare(self, raw):
+        site = Site.model_validate(raw["snapshot"])
+        allowed = self.policy
+        if (site.origin is None or site.evidence_ready_at is None
+                or site.sample_kind != "natural" or site.prior_registration_id is not None
+                or (site.workspace_id, site.project_id, site.scene, site.origin.instance_id, site.owner_ref) !=
+                (allowed["workspace_id"], allowed["project_id"], SCENE, allowed["instance_id"], f"agent:{allowed['lead_id']}")
+                or instant(site.observed_at) < instant(allowed["enabled_at"])):
+            raise ValueError("only a fresh natural Fanren cover root can use this pilot")
+        thread = NativeThread(allowed, site)
+        comment_id = raw["prepare_comment_id"]
+        fields, _ = thread.receipt(comment_id, "prepare", allowed["lead_id"])
+        receipt_at = thread.comments[comment_id]["created_at"]
+        if (fields["execution_started"] is not False
+                or instant(receipt_at) < instant(allowed["enabled_at"])
+                or instant(receipt_at) > instant(site.observed_at)
+                or (fields["artifact_version"], fields["goal_scope"], fields["criterion"], fields["acceptance_node"])
+                != (site.target_version, site.goal_scope, site.success_criteria, site.acceptance_node)):
+            raise ValueError("fresh native pre-execution scope does not match the decision snapshot")
+        producer, reviewer = uuid(fields["producer_id"]), uuid(fields["reviewer_id"])
+        if reviewer in (allowed["lead_id"], producer):
+            raise ValueError("independent native reviewer must differ from both lead and producer")
+        return site, {"comment_id": comment_id, "producer_id": producer, "reviewer_id": reviewer,
+                      "comment_revision": thread.comments[comment_id]["revision"]}
+
+    def recall(self, raw, cursor=None):
+        site, _ = self.prepare(raw)
+        params = {"scene_id": SCENE, "sample_kind": "natural", "limit": 50}
+        if cursor is not None:
+            params["cursor"] = uuid(cursor)
+        page = response(self.client, "GET", self.root + "/decision-outcomes", params=params)
+        return {"items": [item for item in page["items"] if item["eligible_for_reuse"]
+                          and instant(item["decisive"]["recorded_at"]) < instant(site.observed_at)],
+                "next_cursor": page["next_cursor"]}
+
+    def state(self, conn, identifier):
+        row = conn.execute("SELECT prepare, selected, snapshot FROM fanren_outcome_units WHERE id=?",
+                           (uuid(identifier),)).fetchone()
+        if row is None:
+            raise ValueError("this registration was not started under the pilot")
+        return json.loads(row["prepare"]), json.loads(row["selected"] or "null"), json.loads(row["snapshot"])
+
+    def current(self, identifier, suffix, **params):
+        return response(self.client, "GET", f"{self.root}/registrations/{uuid(identifier)}{suffix}", params=params)
+
+    def confirmed_registration(self, identifier, revision=None):
+        with self.rules.transaction() as conn:
+            site, state = self.rules.load_site(conn, uuid(identifier))
+            row = conn.execute("""SELECT revision, body, receipt FROM outbox
+                WHERE site_id=? AND operation='registration' AND receipt IS NOT NULL
+                  AND (? IS NULL OR revision=?)
+                ORDER BY revision DESC LIMIT 1""", (identifier, revision, revision)).fetchone()
+        if row is None or site.project_id != self.policy["project_id"] or state["route"] != "v2":
+            raise ValueError("the exact project registration has no confirmed source receipt")
+        if json.loads(row["receipt"]) != {"registration_id": identifier, "revision": row["revision"]}:
+            raise ValueError("the registration receipt does not match the frozen source payload")
+        return json.loads(row["body"])
+
+    def stage(self, identifier, operation, revision, body):
+        encoded = canonical(body)
+        with self.rules.transaction() as conn:
+            old = conn.execute("""SELECT body FROM fanren_outcome_outbox
+                WHERE id=? AND operation=? AND revision=?""", (identifier, operation, revision)).fetchone()
+            if old is not None:
+                if old["body"] != encoded:
+                    raise ValueError("same pilot event has different frozen evidence")
+            else:
+                conn.execute("INSERT INTO fanren_outcome_outbox VALUES (?,?,?,?,NULL)",
+                             (identifier, operation, revision, encoded))
+
+    def flush(self, identifier):
+        with self.rules.transaction() as conn:
+            self.state(conn, identifier)
+            work = conn.execute("""SELECT * FROM fanren_outcome_outbox
+                WHERE id=? AND receipt IS NULL ORDER BY rowid""", (identifier,)).fetchall()
+        routes = {"target": "/outcome/target", "observe": "/outcome/observations", "use": "/outcome-uses"}
+        saved = []
+        for row in work:
+            result = response(self.client, "POST", f"{self.root}/registrations/{identifier}{routes[row['operation']]}",
+                              json=json.loads(row["body"]))
+            item = result[{"target": "target", "observe": "observation", "use": "use"}[row["operation"]]]
+            if (item["registration_id"], item["project_id"]) != (identifier, self.policy["project_id"]):
+                raise ValueError("service acknowledgement has different pilot scope")
+            with self.rules.transaction() as conn:
+                conn.execute("""UPDATE fanren_outcome_outbox SET receipt=?
+                    WHERE id=? AND operation=? AND revision=? AND receipt IS NULL""",
+                    (canonical(result), identifier, row["operation"], row["revision"]))
+            saved.append(result)
+        return saved
+
+    def register(self, raw):
+        site, preparation = self.prepare(raw)
+        staged = site.model_dump()
+        identifier = stable_id("registration", site.identity())
+        staged["facts"].pop("prior_direct_outcome", None)
+        selected = raw.get("source_reference")
+        with self.rules.transaction() as conn:
+            old = conn.execute("SELECT 1 FROM fanren_outcome_units WHERE id=?", (identifier,)).fetchone()
+            if old:
+                saved_prepare, saved_selection, saved_snapshot = self.state(conn, identifier)
+                expected = dict(saved_snapshot, facts={
+                    key: value for key, value in saved_snapshot["facts"].items() if key != "prior_direct_outcome"
+                })
+                if (saved_prepare, saved_selection, expected) != (preparation, selected, staged):
+                    raise ValueError("the pilot registration was already frozen with a different input")
+            else:
+                saved_snapshot = None
+        if saved_snapshot is None:
+            self.recall(raw)
+            if selected is not None:
+                if selected["project_id"] != site.project_id:
+                    raise ValueError("prior result is outside the accepted pilot project")
+                prior = self.current(selected["registration_id"], f"/outcome/observations/{int(selected['revision'])}")
+                if (prior["reference"] != selected or not prior["current"] or prior["target"]["scene_id"] != SCENE
+                        or prior["target"]["sample_kind"] != "natural"
+                        or instant(prior["observation"]["recorded_at"]) >= instant(site.observed_at)):
+                    raise ValueError("prior result was not current and available before this decision")
+                staged["facts"]["prior_direct_outcome"] = {
+                    "reference": selected, "outcome": prior["observation"]["outcome"],
+                    "criterion": prior["target"]["criterion"], "reason": prior["observation"]["reason"],
+                    "evidence_refs": prior["observation"]["evidence_refs"],
+                }
+            with self.rules.transaction() as conn:
+                if conn.execute("""SELECT 1 FROM sites
+                    WHERE json_extract(input,'$.project_id')=? AND json_extract(input,'$.task_id')=?
+                      AND json_extract(input,'$.unit_id')=? AND json_extract(input,'$.scene')=?""",
+                    (site.project_id, site.task_id, site.unit_id, SCENE)).fetchone():
+                    raise ValueError("use a genuinely new cover unit, not an existing checkpoint")
+                conn.execute("INSERT INTO fanren_outcome_units VALUES (?,?,?,?)",
+                             (identifier, canonical(preparation), canonical(selected), canonical(staged)))
+            saved_snapshot = staged
+        result = self.rules.register(saved_snapshot)
+        if result["route"] != "v2":
+            raise ValueError("the installed binding does not enable this new unit")
+        self.rules.flush(self.client, retry_feedback=True)
+        with self.rules.transaction() as conn:
+            frozen = conn.execute("""SELECT revision FROM outbox
+                WHERE site_id=? AND operation='registration' AND receipt IS NOT NULL
+                ORDER BY revision DESC LIMIT 1""", (identifier,)).fetchone()
+            known = conn.execute("""SELECT body FROM fanren_outcome_outbox WHERE id=? AND operation='target'""",
+                                 (identifier,)).fetchone()
+        if known is None and frozen is None:
+            raise ValueError("registration receipt is pending; retry the same snapshot before execution")
+        if known is None:
+            self.stage(identifier, "target", 1, {"registration_revision": frozen["revision"]})
+        self.flush(identifier)
+        with self.rules.transaction() as conn:
+            receipt = conn.execute("""SELECT receipt FROM fanren_outcome_outbox
+                WHERE id=? AND operation='target' AND revision=1""", (identifier,)).fetchone()["receipt"]
+        return {"registration": self.rules.inspect(identifier), "target_receipt": json.loads(receipt)}
+
+    def observe(self, identifier, raw):
+        with self.rules.transaction() as conn:
+            prep, _, snapshot = self.state(conn, identifier)
+        site = Site.model_validate(snapshot)
+        thread = NativeThread(self.policy, site)
+        adoption_id, execution_id, verification_id = (raw[key] for key in
+            ("adoption_comment_id", "execution_comment_id", "verification_comment_id"))
+        adoption, adoption_at = thread.receipt(adoption_id, "adoption", self.policy["lead_id"])
+        execution, execution_at = thread.receipt(execution_id, "execution", prep["producer_id"])
+        verification, verification_at = thread.receipt(verification_id, "verification", prep["reviewer_id"])
+        execution_evidence = execution.get("evidence_refs")
+        if (execution["adoption_comment_id"] != adoption_id or verification["execution_comment_id"] != execution_id
+                or adoption["artifact_version"] != site.target_version or execution["artifact_version"] != site.target_version
+                or not isinstance(execution_evidence, list) or not execution_evidence
+                or any(not isinstance(ref, str) or not ref.strip() for ref in execution_evidence)
+                or instant(adoption_at) > instant(execution_at) or instant(execution_at) >= instant(verification_at)):
+            raise ValueError("native action and independent verification do not form one ordered chain")
+        self.rules.flush(self.client, retry_feedback=True)
+        applied = self.confirmed_registration(identifier, raw["application_registration_revision"])
+        verification_id_ref = uuid(verification["registration_id"])
+        verified = self.confirmed_registration(verification_id_ref, verification["registration_revision"])
+        application = applied["application"]
+        action = applied["first_effective_action"]
+        adoption_ref, execution_ref = thread.reference(adoption_id), thread.reference(execution_id)
+        if (application is None or action is None or application["effective_candidate_id"] != adoption["candidate_id"]
+                or instant(application["observed_at"]) != instant(adoption_at) or adoption_ref not in application["evidence_refs"]
+                or instant(action["occurred_at"]) != instant(execution_at) or execution_ref not in action["evidence_refs"]
+                or (verified["subject_ref"]["task_id"], verified["subject_ref"]["unit_id"], verified["goal"]["goal_id"],
+                    verified["artifact_version"]) != (site.task_id, site.unit_id, site.goal_scope, verification["artifact_version"])):
+            raise ValueError("the native receipts do not match the original application and verification registration")
+        body = {"revision": raw["revision"], "application_registration_revision": applied["revision"],
+                "application_event_id": application["event_id"], "application_revision": application["revision"],
+                "execution": {"event_id": execution_id, "occurred_at": execution_at, "evidence_ref": execution_ref},
+                "verification": {"event_id": verification_id, "occurred_at": verification_at,
+                                 "evidence_ref": thread.reference(verification_id)},
+                "verification_registration_id": verification_id_ref, "verification_registration_revision": verified["revision"],
+                "outcome": verification["outcome"], "reason": verification["reason"],
+                "evidence_refs": list(dict.fromkeys(verification["evidence_refs"]))}
+        if "supersedes_revision" in verification:
+            body["supersedes_revision"] = verification["supersedes_revision"]
+        if verification_id_ref != identifier:
+            link_id = verification["version_link_comment_id"]
+            link, _ = thread.receipt(link_id, "version_link", self.policy["lead_id"])
+            if (link["from_registration_id"], link["to_registration_id"], link["goal_scope"]) != (
+                identifier, verification_id_ref, site.goal_scope
+            ):
+                raise ValueError("native version link does not match the adopted outcome scope")
+            body["version_link_evidence_refs"] = [thread.reference(link_id)]
+        self.stage(identifier, "observe", raw["revision"], body)
+        return {"delivery": self.flush(identifier)}
+
+    def use(self, identifier, raw):
+        with self.rules.transaction() as conn:
+            _, source, snapshot = self.state(conn, identifier)
+        if source is None:
+            raise ValueError("the frozen decision did not carry an explicitly selected outcome")
+        thread = NativeThread(self.policy, Site.model_validate(snapshot))
+        effect, _ = thread.receipt(raw["effect_comment_id"], "use", self.policy["lead_id"])
+        if effect["source_reference"] != source or not effect["applied_effect"].strip():
+            raise ValueError("native effect does not confirm the actual use of the frozen source")
+        body = {"registration_revision": raw["registration_revision"], "source_registration_id": source["registration_id"],
+                "source_observation_revision": source["revision"],
+                "applied_effect": f"{effect['applied_effect']} ({thread.reference(raw['effect_comment_id'])})"}
+        self.stage(identifier, "use", 1, body)
+        return {"delivery": self.flush(identifier)}

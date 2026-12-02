@@ -8,6 +8,7 @@ from pathlib import Path
 
 
 SCENE = "cover.internal_review"
+PILOT_COMMANDS = ("pilot-recall", "pilot-register", "pilot-observe", "pilot-use", "pilot-flush")
 
 
 def cover_snapshot(value):
@@ -37,11 +38,44 @@ def main():
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--pilot-config", type=Path)
     subcommands = parser.add_subparsers(dest="command", required=True)
     subcommands.add_parser("register")
     preview = subcommands.add_parser("preview")
     preview.add_argument("--draft-ref", required=True)
+    subcommands.add_parser("pilot-recall").add_argument("--cursor")
+    subcommands.add_parser("pilot-register")
+    for name in PILOT_COMMANDS[2:]:
+        subcommands.add_parser(name).add_argument("registration_id")
     args = parser.parse_args()
+    if args.command in PILOT_COMMANDS:
+        if args.offline or args.pilot_config is None:
+            parser.error("the outcome pilot requires the enabled online host binding")
+        from cover_outcome import Pilot, project_client
+        import httpx
+        import sqlite3
+        try:
+            binding, pilot = [json.loads(path.read_text()) for path in (args.config, args.pilot_config)]
+            value = {} if args.command == "pilot-flush" else json.load(sys.stdin)
+            if args.command in ("pilot-recall", "pilot-register"):
+                cover_snapshot(value["snapshot"])
+            with project_client() as client:
+                tool = Pilot(binding, args.checkpoint, pilot, client)
+                if args.command == "pilot-recall":
+                    output = tool.recall(value, args.cursor)
+                elif args.command == "pilot-register":
+                    output = tool.register(value)
+                elif args.command == "pilot-flush":
+                    output = {"delivery": tool.flush(args.registration_id)}
+                else:
+                    operation = tool.observe if args.command == "pilot-observe" else tool.use
+                    output = operation(args.registration_id, value)
+            print(json.dumps(output, ensure_ascii=False))
+            return 0
+        except (KeyError, ValueError, TypeError, OSError, sqlite3.Error, subprocess.SubprocessError, httpx.HTTPError) as error:
+            if isinstance(error, httpx.HTTPError):
+                parser.error("pilot service connection failed; retry the original checkpoint")
+            parser.error(str(error))
     try:
         value = json.load(sys.stdin)
         if not isinstance(value, dict):
