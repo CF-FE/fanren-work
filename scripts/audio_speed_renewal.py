@@ -293,7 +293,7 @@ def check_renewal_slots(pilot, thread, preparation, slots):
             continue
         comment = reference.rsplit(":", 1)[-1]
         original, occurred = prior_thread.receipt(comment, "execution", prior_preparation["producer_id"])
-        if (reference != prior_thread.reference(comment) or original.get("registration_id") != previous_id
+        if (reference != prior_thread.reference(comment) or original.get("registration_id", previous_id) != previous_id
                 or original["artifact_version"] != prior.target_version
                 or instant(occurred) != instant(action["occurred_at"])):
             raise ValueError("reuse must identify the original producer execution receipt")

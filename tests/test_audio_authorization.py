@@ -356,6 +356,12 @@ class AudioAuthorizationTest(unittest.TestCase):
             ):
                 with self.subTest(slots=wrong), self.assertRaises(ValueError):
                     check_renewal_slots(self.pilot, thread, preparation, wrong)
+            older = {key: value for key, value in event.items() if key != "registration_id"}
+            self.rows[execution] = row(execution, LEAD, dict(older, kind="execution"), when=AFTER)
+            check_renewal_slots(self.pilot, thread, preparation, [reused, generated])
+            self.rows[execution] = row(execution, LEAD, dict(event, kind="execution", registration_id=uid(149)), when=AFTER)
+            with self.assertRaisesRegex(ValueError, "original producer execution receipt"):
+                check_renewal_slots(self.pilot, thread, preparation, [reused, generated])
 
     def pin_native_approval(self):
         self.rows[ORIGINAL]["content"] = "批准同一话轮两片各一次，沿用原词原声线。"
