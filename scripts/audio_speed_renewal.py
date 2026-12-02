@@ -106,6 +106,8 @@ def policy_receipt(thread, before):
     pin = thread.policy.get("audio_speed_renewal")
     if not pin:
         raise ValueError("standing audio speed renewal is not enabled")
+    if "pilot_source" in pin and pin["pilot_source"]["registration_id"] != thread.site.prior_registration_id:
+        raise ValueError("standing speed renewal is limited to the authorized pilot source registration")
     issue_id, comment_id = pin["issue_id"], pin["comment_id"]
     if any(str(UUID(value)) != value for value in (issue_id, comment_id)):
         raise ValueError("standing speed policy needs canonical native references")
@@ -291,6 +293,12 @@ def authorization(pilot, thread, before, *, allow_newer_review=False):
                       review.get("speed_measurement"), refs, review["evidence_refs"],
                       old_budget["segments"], frozen=standard, execution_slots=slots,
                       execution_artifact_sha256=artifact)
+    pin = thread.policy["audio_speed_renewal"]
+    if "pilot_source" in pin:
+        allowed = pin["pilot_source"]
+        actual = [renewal["slot_ids"][index] for index in renewal["indexes"]]
+        if allowed["artifact_sha256"] != renewal["artifact_sha256"] or allowed["slot_ids"] != actual:
+            raise ValueError("the original failure asset or authorized pilot slots differ")
     renewal["adjustments"] = adjustments_for(site.facts.get("speed_adjustments"),
                                               prior.facts.get("speed_adjustments"), renewal["indexes"])
     renewal["source_registration_id"] = site.prior_registration_id

@@ -500,6 +500,17 @@ class AudioAuthorizationTest(unittest.TestCase):
             return dict(current=True, reference=allow, observation=result)
 
         with patch.object(self.pilot, "current", side_effect=live_read):
+            limited = dict(registration_id=prior_id, artifact_sha256=hashes[0], slot_ids=["slot-one"])
+            self.policy["audio_speed_renewal"]["pilot_source"] = {**limited, "registration_id": uid(130)}
+            with self.assertRaisesRegex(ValueError, "authorized pilot source registration"):
+                self.pilot.register(actual_prepare())
+            self.policy["audio_speed_renewal"]["pilot_source"] = {**limited, "slot_ids": ["slot-two"]}
+            with self.assertRaisesRegex(ValueError, "authorized pilot slots"):
+                self.pilot.register(actual_prepare())
+            self.policy["audio_speed_renewal"]["pilot_source"] = {**limited, "artifact_sha256": hashes[1]}
+            with self.assertRaisesRegex(ValueError, "original failure asset"):
+                self.pilot.register(actual_prepare())
+            self.policy["audio_speed_renewal"]["pilot_source"] = limited
             first = self.pilot.register(actual_prepare())
             live_target.update(first["target_receipt"]["target"])
             proof = first["audio_authorization"]

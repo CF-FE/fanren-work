@@ -69,7 +69,7 @@ python -m decision_service.project_rules --config "$RUN_BINDING" --checkpoint "$
 
 ### 语速失败续额
 
-该常规授权仅覆盖凡人本场景。维护方将可回查的原生授权原件固定到宿主私有 `pilot.json` 的 `audio_speed_renewal`，包含 `issue_id`、`comment_id`、`actor_id`、`sha256`。适配器在线读取原成员原件，锁作者、项目、时间和未经修改的摘要。移除此绑定即可停开新续额。历史出箱保留。
+该常规授权仅覆盖凡人本场景。维护方将可回查的原生授权原件固定到宿主私有 `pilot.json` 的 `audio_speed_renewal`，包含 `issue_id`、`comment_id`、`actor_id`、`sha256`。适配器在线读取原成员原件，锁作者、项目、时间和未经修改的摘要。移除此绑定即可停开新续额。单笔放行时在该绑定加 `pilot_source`，以原 `registration_id`、已独立核证的主 `artifact_sha256` 和确需修改的 `slot_ids` 限定范围。历史出箱保留。
 
 - 首次冻结在 `audio_scope` 与登记 facts 同时锁 `speed_standard`。按实际已采用参照填写 `reference_id`、`measurement_unit=pronounced_han_characters/second`、`reference_characters`、`reference_effective_frames`、`reference_sample_rate_hz`、`minimum_ratio_bps`（90% 填 9000），以及按分段顺序的 `slots`，逐个填真实 `slot_id` 与冻结发音汉字数 `pronounced_han_characters`。冻结目标写明如「整轮字速至少参考值90%」。旧单如只有文字百分比，且当时的原卡中有可验证的精确参照，允许在宿主按原登记号核证 `audio_prior_speed_standards`。核证绑定原角色于旧登记前发布的原评论、原文摘要、冻结台本摘要和原参照规范化值。新登记须把这些值写入事前标准，附历史来源；旧登记及其目标版本保留原样。找不到原精确参照时保留待补证。
 - 执行回件在证据列本版成品及各 WAV 摘要，将本版主回拼件单独标为 `speed_artifact_sha256`，在 `speed_slots` 逐槽列 `slot_id / sha256` 与原 Job ID 或原复用引用。原具名审核员在 `verification.speed_measurement` 复述原冻结参照、单位、标准与方法 `rms-184-10ms-trim-outer-silence`，合件填 `artifact_sha256`、`pronounced_han_characters`、`effective_frames`、`sample_rate_hz`，并逐原生段填对应槽和摘要及同样的字数、有效帧率。系统根据整数帧求精确比率、用冻结声学口径判等，显示的四舍五入值不参与放行。仅语速这一冻结必验项的当前独立失败可续额。经过上条核证的旧 Win 分片回执可直接沿原执行评论读取：`pace` 内原话轮 WAV 是主件，按冻结顺序的 `partN.wav` 必须与 `wav_sha256`、同执行 Run/登记修订的原 `api_actions` 一一对账。旧评论原样保留。
