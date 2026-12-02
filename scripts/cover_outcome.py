@@ -15,7 +15,8 @@ from decision_service.storage import canonical
 from audio_rework import SCENE as AUDIO_SCENE, scope as audio_scope, verify as verify_audio
 from audio_authorization import verify as verify_authorization
 from audio_speed_renewal import (
-    authorization as speed_authorization, checked_execution_scope, policy_receipt as speed_policy_receipt,
+    authorization as speed_authorization, checked_audio_receipts, policy_receipt as speed_policy_receipt,
+    retained_review_scope,
 )
 
 
@@ -393,7 +394,9 @@ class Pilot:
                 if cid in seen:
                     continue
                 if prep.get("audio_authorization") and verification.get("audio_scope") != audio_scope(snapshot["facts"]):
-                    continue
+                    if not (identifier in self.policy.get("audio_prior_speed_standards", {})
+                            and retained_review_scope(thread.site, identifier, verification)):
+                        continue
                 execution_id = verification["execution_comment_id"]
                 execution, _ = thread.receipt(execution_id, "execution", prep["producer_id"])
                 revision = max((row["revision"] for row in observations), default=0) + 1
@@ -648,8 +651,14 @@ class Pilot:
             checked = self.rules.inspect(verification_id_ref)["frozen"]
             if checked["scene"] != site.scene:
                 raise ValueError("the verification registration belongs to a different scene")
-            executed = checked_execution_scope(self, thread, prep, identifier, execution_id, execution)
-            verify_audio(site.facts, checked["facts"], executed, verification)
+            executed, checked_verification = checked_audio_receipts(
+                self, thread, prep, identifier, execution_id, execution, verification,
+            )
+            if (executed is not execution or verification.get("speed_measurement") is not None) and (
+                    not verified["first_effective_action"]
+                    or verified["first_effective_action"] != applied["first_effective_action"]):
+                raise ValueError("the signed registration revision must contain the same actual execution")
+            verify_audio(site.facts, checked["facts"], executed, checked_verification)
         application = applied["application"]
         action = applied["first_effective_action"]
         adoption_ref, execution_ref = thread.reference(adoption_id), thread.reference(execution_id)

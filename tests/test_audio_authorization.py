@@ -241,7 +241,7 @@ class AudioAuthorizationTest(unittest.TestCase):
 
     def test_historical_execution_budget_is_recovered_only_from_verified_originals(self):
         from audio_rework import BUDGET
-        from audio_speed_renewal import checked_execution_scope, SPEED_UNIT
+        from audio_speed_renewal import checked_audio_receipts, SPEED_METHOD, SPEED_UNIT
 
         self.relay()
         frozen = self.pilot.register(self.prepare())
@@ -249,7 +249,7 @@ class AudioAuthorizationTest(unittest.TestCase):
         target_revision = frozen["target_receipt"]["target"]["registration_revision"]
         with self.pilot.rules.transaction() as conn:
             preparation, _, snapshot = self.pilot.state(conn, identifier)
-        registered = Site.model_validate(snapshot)
+        registered = Site.model_validate(dict(snapshot, success_criteria="语速不低于参考值 90%"))
         old_source, adoption, execution, run = [uid(i) for i in range(141, 145)]
         self.rows[old_source] = row(old_source, REVIEW, {})
         self.rows[old_source]["content"] = "原来已采用同一字速参考"
@@ -277,15 +277,54 @@ class AudioAuthorizationTest(unittest.TestCase):
         self.rows[execution] = row(execution, LEAD, actual, when="2026-12-02T12:00:03Z")
         self.rows[execution]["source_task_id"] = run
         thread = NativeThread(self.policy, registered)
-        self.assertEqual(checked_execution_scope(self.pilot, thread, preparation, identifier, execution, actual),
-                         dict(actual, audio_scope=expected))
+        measurement = dict(
+            **{key: value for key, value in standard.items() if key != "slots"},
+            method=SPEED_METHOD, artifact_sha256=hashes[0], effective_frames=50000, sample_rate_hz=24000,
+            pronounced_han_characters=6, segments=[
+                dict(**slot, sha256=sha, effective_frames=25000, sample_rate_hz=24000)
+                for slot, sha in zip(slots, hashes[1:])],
+        )
+        review = dict(registration_id=identifier, artifact_version="v2", execution_comment_id=execution,
+                      audio_scope=actual["audio_scope"], outcome="not_met", speed_measurement=measurement,
+                      checks={"target_defect": "fail"}, evidence_refs=[f"sha256:{hashes[0]}"])
+        def check_pair(action, verification):
+            return checked_audio_receipts(self.pilot, thread, preparation, identifier, execution, action, verification)
+        normalized, checked_review = check_pair(actual, review)
+        self.assertEqual(normalized, dict(actual, audio_scope=expected))
+        self.assertEqual(checked_review, dict(review, audio_scope=expected))
+        self.assertNotEqual(review["audio_scope"], normalized["audio_scope"])
+        for conflicting in (
+            dict(review, registration_id=uid(145)), dict(review, artifact_version="other"),
+            dict(review, execution_comment_id=uid(146)),
+            dict(review, audio_scope=dict(review["audio_scope"], voice_reference="wrong")),
+            dict(review, audio_scope=dict(review["audio_scope"], max_generation_per_segment=2)),
+        ):
+            with self.subTest(conflicting=conflicting), self.assertRaises(ValueError):
+                check_pair(actual, conflicting)
+        self.assertEqual(check_pair(normalized, review)[1], checked_review)
+        explicit_review = dict(review, audio_scope=expected)
+        self.assertIs(check_pair(actual, explicit_review)[1], explicit_review)
+        self.assertIs(check_pair(normalized, explicit_review)[1], explicit_review)
+        for conflicting in (
+            dict(review, speed_measurement=dict(measurement, artifact_sha256=hashes[1])),
+            dict(review, speed_measurement=dict(measurement, segments=list(reversed(measurement["segments"])))),
+            dict(explicit_review, speed_measurement=dict(measurement, segments=list(reversed(measurement["segments"])))),
+            dict(review, speed_measurement=dict(measurement, actual_ratio_bps=9600)),
+            dict(review, speed_measurement=dict(measurement, reference_ref="another-source")),
+            dict(review, outcome="met", checks={"target_defect": "pass"}),
+        ):
+            with self.subTest(conflicting=conflicting), self.assertRaises(ValueError):
+                check_pair(actual, conflicting)
+        with self.assertRaisesRegex(ValueError, "unique native slot"):
+            check_pair(normalized, dict(explicit_review, speed_measurement=dict(
+                measurement, segments=list(reversed(measurement["segments"])))))
         for bad in (dict(actual, transcript_sha256="0"*64), dict(actual, registration_revision=target_revision+1),
                     dict(actual, audio_scope={**actual["audio_scope"], "voice_reference": "wrong"})):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                checked_execution_scope(self.pilot, thread, preparation, identifier, execution, bad)
+                check_pair(bad, review)
         del self.policy["audio_prior_speed_standards"]
         with self.assertRaisesRegex(ValueError, "no structured or historically verified"):
-            checked_execution_scope(self.pilot, thread, preparation, identifier, execution, actual)
+            check_pair(actual, review)
 
     def pin_native_approval(self):
         self.rows[ORIGINAL]["content"] = "批准同一话轮两片各一次，沿用原词原声线。"
@@ -441,7 +480,7 @@ class AudioAuthorizationTest(unittest.TestCase):
             thread.check_audio_authorization(scope(site.facts), LATER, valid_until=AFTER, frozen=prep["audio_authorization"])
 
     def test_normal_registration_renews_only_verified_speed_failure_and_deduplicates(self):
-        from audio_speed_renewal import SPEED_UNIT
+        from audio_speed_renewal import checked_audio_receipts, SPEED_UNIT
 
         execution_id, review_id, policy_id = [uid(i) for i in (120, 121, 122)]
         prior = snapshot()
@@ -474,6 +513,14 @@ class AudioAuthorizationTest(unittest.TestCase):
         self.rows[review_id] = row(review_id, REVIEW, dict(fields, kind="verification",
             execution_comment_id=execution_id, registration_id=prior_id, outcome="not_met", checks={"target_defect": "fail"},
             speed_measurement=measurement, evidence_refs=refs))
+        native = NativeThread(self.policy, Site.model_validate(prior))
+        executed, _ = native.receipt(execution_id, "execution", LEAD)
+        reviewed, _ = native.receipt(review_id, "verification", REVIEW)
+        self.assertEqual(checked_audio_receipts(self.pilot, native, {}, prior_id, execution_id, executed, reviewed),
+                         (executed, reviewed))
+        with self.assertRaisesRegex(ValueError, "contradicts"):
+            checked_audio_receipts(self.pilot, native, {}, prior_id, execution_id, executed,
+                                   dict(reviewed, outcome="met", checks={"target_defect": "pass"}))
         allow = dict(registration_id=prior_id, project_id=P, revision=1)
         result = dict(outcome="not_met", application={"effective_candidate_id": "retake-segment"},
                       application_artifact_version="v2", verification_artifact_version="v2",

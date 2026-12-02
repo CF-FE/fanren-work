@@ -38,13 +38,13 @@ def timing_ratio(timing, count, standard):
     return ratio
 
 
-def qualify(criterion, outcome, defect, measurement, execution_refs, review_refs, segments, *,
-            frozen=None, execution_slots=None, execution_artifact_sha256=None):
+def checked_speed_measurement(criterion, measurement, execution_refs, review_refs, segments, *,
+                              frozen, execution_slots, execution_artifact_sha256):
     thresholds = re.findall(r"(?:语速|字速)(?:至少|不低于|≥)参考值\s*(\d{1,3}(?:\.\d{1,2})?)\s*[%％]", criterion)
     if len(thresholds) != 1 or not (target := int(Decimal(thresholds[0]) * 100)):
         raise ValueError("speed renewal requires one explicit, frozen reference speed")
-    if (outcome, defect) != ("not_met", "fail") or not isinstance(measurement, dict):
-        raise ValueError("speed renewal needs the independent direct speed failure")
+    if not isinstance(measurement, dict):
+        raise ValueError("a speed conclusion needs the independent measured evidence")
     if (not isinstance(frozen, dict) or not isinstance(frozen.get("reference_id"), str) or not frozen["reference_id"].strip()
             or not all(qualifies_integer(frozen.get(k)) for k in REFERENCE_FIELDS[1:])
             or frozen.get("measurement_unit") != SPEED_UNIT or frozen.get("minimum_ratio_bps") != target):
@@ -58,6 +58,7 @@ def qualify(criterion, outcome, defect, measurement, execution_refs, review_refs
         raise ValueError("speed evidence does not match the frozen threshold and measurement method")
     artifact = measurement.get("artifact_sha256")
     if (not valid_hash(artifact) or artifact != execution_artifact_sha256
+            or not isinstance(execution_refs, list) or not isinstance(review_refs, list)
             or f"sha256:{artifact}" not in execution_refs
             or f"sha256:{artifact}" not in review_refs):
         raise ValueError("speed measurement is not bound to the executed and reviewed artifact")
@@ -89,12 +90,24 @@ def qualify(criterion, outcome, defect, measurement, execution_refs, review_refs
             failed.append(index)
         else:
             reuse[str(index)] = digest
-    if timing_ratio(measurement, sum(counts), frozen) >= target:
-        raise ValueError("the scoped artifact did not fail the frozen speed target")
+    scope_match = {"artifact_sha256": artifact, "minimum_ratio_bps": target,
+                   "indexes": failed, "reuse": reuse, "slot_ids": names}
+    return scope_match, timing_ratio(measurement, sum(counts), frozen) < target
+
+
+def qualify(criterion, outcome, defect, measurement, execution_refs, review_refs, segments, *,
+            frozen=None, execution_slots=None, execution_artifact_sha256=None):
+    if (outcome, defect) != ("not_met", "fail") or not isinstance(measurement, dict):
+        raise ValueError("speed renewal needs the independent direct speed failure")
+    checked, failed = checked_speed_measurement(
+        criterion, measurement, execution_refs, review_refs, segments,
+        frozen=frozen, execution_slots=execution_slots, execution_artifact_sha256=execution_artifact_sha256,
+    )
     if not failed:
+        raise ValueError("the scoped artifact did not fail the frozen speed target")
+    if not checked["indexes"]:
         raise ValueError("no segment was demonstrated to need another generation")
-    return {"artifact_sha256": artifact, "minimum_ratio_bps": target,
-            "indexes": failed, "reuse": reuse, "slot_ids": names}
+    return checked
 
 
 def valid_hash(value):
@@ -212,13 +225,15 @@ def executed_speed_manifest(execution, source_run, prior, source_id, standard, h
     return main["sha256"], slot_results, all_refs
 
 
-def checked_execution_scope(pilot, thread, preparation, source_id, execution_id, execution):
-    """Verify the older native receipt before restoring omitted scope for comparison."""
-    site = thread.site
+def retained_review_scope(site, source_id, review):
     expected = scope(site.facts)
-    if execution.get("audio_scope") == expected:
-        return execution
-    original_budget = budget(site.facts)
+    return ("speed_standard" not in expected
+            and (review.get("registration_id"), review.get("artifact_version")) == (source_id, site.target_version)
+            and review.get("audio_scope") == {key: value for key, value in expected.items() if key not in BUDGET})
+
+
+def check_retained_execution(pilot, thread, preparation, source_id, execution_id, execution, expected, original_budget):
+    site = thread.site
     visible_scope = {key: value for key, value in expected.items() if key not in BUDGET}
     proof = preparation.get("audio_authorization")
     if (execution.get("audio_scope") != visible_scope or proof is None or proof["role"] == "speed_renewal"
@@ -226,7 +241,6 @@ def checked_execution_scope(pilot, thread, preparation, source_id, execution_id,
             or execution.get("transcript_sha256") != original_budget["transcript_sha256"]
             or original_budget["max_generation_per_segment"] != 1):
         raise ValueError("the original execution does not match the frozen audio scope")
-    standard, _ = carried_standard(thread, source_id, preparation)
     confirmed, prepared_at = thread.receipt(preparation["comment_id"], "prepare", pilot.policy["lead_id"])
     if (confirmed.get("audio_scope") != expected or confirmed.get("execution_started") is not False
             or (confirmed.get("producer_id"), confirmed.get("reviewer_id")) !=
@@ -245,8 +259,49 @@ def checked_execution_scope(pilot, thread, preparation, source_id, execution_id,
             (source_id, site.project_id, execution.get("registration_revision"))
             or not instant(prepared_at) <= instant(target["frozen_at"]) <= instant(adoption_at)):
         raise ValueError("historical execution must match the target frozen before the actual adoption")
-    executed_speed_manifest(execution, native.get("source_task_id"), site, source_id, standard, True)
-    return {**execution, "audio_scope": expected}
+
+
+def checked_audio_receipts(pilot, thread, preparation, source_id, execution_id, execution, review):
+    """Reconcile the speed result before publishing it, regardless of scope shape."""
+    site = thread.site
+    expected = scope(site.facts)
+    partial_execution = execution.get("audio_scope") != expected
+    partial_review = retained_review_scope(site, source_id, review)
+    measurement = review.get("speed_measurement")
+    checks = review.get("checks")
+    speed_check = checks.get("target_defect") if isinstance(checks, dict) else None
+    has_standard = ("speed_standard" in expected or source_id in thread.policy.get("audio_prior_speed_standards", {}))
+    needs_speed_proof = (partial_execution or partial_review or measurement is not None
+                         or (has_standard and speed_check in ("pass", "fail")))
+    if not needs_speed_proof:
+        return execution, review
+
+    original_budget = budget(site.facts)
+    if partial_execution:
+        check_retained_execution(pilot, thread, preparation, source_id, execution_id, execution, expected, original_budget)
+    standard, historical_ref = carried_standard(thread, source_id, preparation)
+    if ((review.get("registration_id"), review.get("artifact_version"), review.get("execution_comment_id")) !=
+            (source_id, site.target_version, execution_id)
+            or (not (partial_review and historical_ref) and review.get("audio_scope") != expected)):
+        raise ValueError("the speed review must refer to the same original execution and frozen scope")
+    allowed = {*REFERENCE_FIELDS, "measurement_unit", "method", "minimum_ratio_bps", "artifact_sha256",
+               "pronounced_han_characters", "effective_frames", "sample_rate_hz", "actual_ratio_bps", "segments"}
+    if not isinstance(measurement, dict) or measurement.keys() - allowed:
+        raise ValueError("the review needs unambiguous native speed evidence")
+    artifact, slots, refs = executed_speed_manifest(
+        execution, thread.comments[execution_id].get("source_task_id"), site, source_id, standard, historical_ref is not None,
+    )
+    _, failed = checked_speed_measurement(
+        site.success_criteria, measurement, refs, review.get("evidence_refs"),
+        original_budget["segments"], frozen=standard, execution_slots=slots, execution_artifact_sha256=artifact,
+    )
+    if speed_check != ("fail" if failed else "pass") or (failed and review["outcome"] != "not_met"):
+        raise ValueError("the speed conclusion contradicts the frozen measurement")
+    if partial_execution:
+        execution = {**execution, "audio_scope": expected}
+    if partial_review:
+        review = {**review, "audio_scope": expected}
+    return execution, review
 
 
 def authorization(pilot, thread, before, *, allow_newer_review=False):
@@ -285,8 +340,9 @@ def authorization(pilot, thread, before, *, allow_newer_review=False):
     execution_id, review_id = result["execution"]["event_id"], result["verification"]["event_id"]
     execution, _ = old_thread.receipt(execution_id, "execution", preparation["producer_id"])
     review, _ = old_thread.receipt(review_id, "verification", preparation["reviewer_id"])
-    execution = checked_execution_scope(pilot, old_thread, preparation,
-                                        site.prior_registration_id, execution_id, execution)
+    execution, review = checked_audio_receipts(
+        pilot, old_thread, preparation, site.prior_registration_id, execution_id, execution, review,
+    )
     if site.facts["defect_ref"] not in (old_thread.reference(execution_id), old_thread.reference(review_id)):
         raise ValueError("the renewal defect must reference this measured original execution or review")
     if (review["execution_comment_id"] != execution_id or review["artifact_version"] != prior.target_version
