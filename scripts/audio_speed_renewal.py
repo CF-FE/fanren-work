@@ -150,6 +150,42 @@ def carried_standard(old_thread, source_registration_id, preparation):
     return pin["standard"], old_thread.reference(row["id"])
 
 
+def executed_speed_manifest(execution, source_run, prior, source_id, standard, historical):
+    """Use the producer's explicit main/slot roles or the retained Win split receipt."""
+    artifact = execution.get("speed_artifact_sha256")
+    slots = execution.get("speed_slots")
+    refs = execution["evidence_refs"]
+    if artifact is not None or slots is not None or not historical:
+        return artifact, slots, refs
+    action_keys, raw_digests, pace = (
+        execution.get("api_actions"), execution.get("wav_sha256"), execution.get("pace")
+    )
+    slots = standard["slots"]
+    if (not isinstance(refs, list) or not isinstance(pace, dict)
+            or not isinstance(source_run, str) or not source_run
+            or not all(isinstance(items, list) and len(items) == len(slots) for items in (action_keys, raw_digests))
+            or execution.get("registration_id") != source_id
+            or type(execution.get("registration_revision")) is not int or execution["registration_revision"] < 1):
+        raise ValueError("the retained Win execution needs its original main asset and actual per-slot actions")
+    episode, revision = prior.facts["episode_id"], prior.facts["transcript_revision"]
+    main_filename = prior.facts["segment_id"] + ".wav"
+    main = pace.get(main_filename)
+    if not isinstance(main, dict) or not valid_hash(main.get("sha256")) or f'sha256:{main["sha256"]}' not in refs:
+        raise ValueError("the original execution did not label the joined main asset")
+    slot_results, all_refs = [], list(refs)
+    for index, (slot, action, digest) in enumerate(zip(slots, action_keys, raw_digests), start=1):
+        name = slot["slot_id"]
+        expected = "/".join((source_run, episode, revision, prior.facts["segment_id"].lower() + "-split", source_id,
+                             f'r{execution["registration_revision"]}', name, "generate_custom_voice", "1"))
+        part = pace.get(f"part{index}.wav")
+        if (action != expected or not valid_hash(digest) or not isinstance(part, dict) or
+                part.get("sha256") != digest):
+            raise ValueError("the retained Win execution must identify each actual slot, original action and wave")
+        slot_results.append({"slot_id": name, "job_id": action, "sha256": digest})
+        all_refs.append(f"sha256:{digest}")
+    return main["sha256"], slot_results, all_refs
+
+
 def authorization(pilot, thread, before, *, allow_newer_review=False):
     site = thread.site
     permit = policy_receipt(thread, before)
@@ -195,11 +231,14 @@ def authorization(pilot, thread, before, *, allow_newer_review=False):
             or result["verification"]["evidence_ref"] != old_thread.reference(review_id)
             or result["execution"]["evidence_ref"] != old_thread.reference(execution_id)):
         raise ValueError("the confirmed outcome does not match the original producer and reviewer records")
+    artifact, slots, refs = executed_speed_manifest(
+        execution, old_thread.comments[execution_id].get("source_task_id"), prior,
+        site.prior_registration_id, standard, reference_ref is not None,
+    )
     renewal = qualify(prior.success_criteria, result["outcome"], review["checks"]["target_defect"],
-                      review.get("speed_measurement"), execution["evidence_refs"], review["evidence_refs"],
-                      old_budget["segments"], frozen=standard,
-                      execution_slots=execution.get("speed_slots"),
-                      execution_artifact_sha256=execution.get("speed_artifact_sha256"))
+                      review.get("speed_measurement"), refs, review["evidence_refs"],
+                      old_budget["segments"], frozen=standard, execution_slots=slots,
+                      execution_artifact_sha256=artifact)
     renewal["adjustments"] = adjustments_for(site.facts.get("speed_adjustments"),
                                               prior.facts.get("speed_adjustments"), renewal["indexes"])
     renewal["source_registration_id"] = site.prior_registration_id
