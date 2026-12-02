@@ -1,5 +1,6 @@
 """Durable one-time Windows claims for an already authenticated audio speed ticket."""
 
+from contextlib import closing
 import json
 from pathlib import Path
 import re
@@ -49,7 +50,7 @@ class SpeedSlots:
         # Never construct it by accepting ticket JSON from a caller.
         self.checkpoint = checkpoint
         self.read_authorized_ticket = read_authorized_ticket
-        with sqlite3.connect(checkpoint, timeout=10) as conn:
+        with closing(sqlite3.connect(checkpoint, timeout=10)) as conn, conn:
             conn.execute("""CREATE TABLE IF NOT EXISTS audio_speed_slot_claims (
                 grant_id TEXT NOT NULL, segment INTEGER NOT NULL, registration_id TEXT NOT NULL,
                 job_id TEXT, PRIMARY KEY (grant_id, segment)
@@ -66,7 +67,7 @@ class SpeedSlots:
         request = {"registration_id": registration_id, "grant_id": ticket["grant_id"], "segment": segment,
                    "text": ticket["scope"]["segments"][segment], "voice_reference": ticket["scope"]["voice_reference"],
                    "adjustment": ticket["adjustments"][str(segment)]}
-        with sqlite3.connect(self.checkpoint, timeout=10) as conn:
+        with closing(sqlite3.connect(self.checkpoint, timeout=10)) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("""SELECT registration_id, job_id FROM audio_speed_slot_claims
                 WHERE grant_id=? AND segment=?""", (ticket["grant_id"], segment)).fetchone()
@@ -81,7 +82,7 @@ class SpeedSlots:
     def record_job(self, claim, job_id):
         if not isinstance(job_id, str) or not job_id.strip():
             raise ValueError("record the exact original generation job ID")
-        with sqlite3.connect(self.checkpoint, timeout=10) as conn:
+        with closing(sqlite3.connect(self.checkpoint, timeout=10)) as conn, conn:
             result = conn.execute("""UPDATE audio_speed_slot_claims SET job_id=?
                 WHERE grant_id=? AND segment=? AND registration_id=? AND (job_id IS NULL OR job_id=?)""",
                 (job_id, claim["grant_id"], claim["segment"], claim["registration_id"], job_id))
