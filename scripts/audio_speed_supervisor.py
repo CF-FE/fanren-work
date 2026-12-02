@@ -68,7 +68,7 @@ class Supervisor:
         adjustment = request["adjustment"]
         need(isinstance(adjustment, str) and adjustment.strip(), "missing the frozen speed adjustment")
         unit = {**original, **phrase, "phrases": [phrase], "text_utf8_bytes": len(phrase["spoken_text"].encode("utf-8")),
-                "instruct": original["instruct"] + " " + adjustment}
+                "instruct": adjustment}
         job_ctx = SimpleNamespace(**{**vars(ctx), "units": {slot: unit}})
         serial = pinned(self.workspace / "clou99-0904/tools/dialogue_continuation.py", SERIAL_SHA)
         base = serial.base
