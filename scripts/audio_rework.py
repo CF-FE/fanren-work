@@ -8,6 +8,18 @@ ACTIONS = {"retake-segment", "hold-for-listening"}
 CHECKS = {"transcript", "voice", "target_defect", "seams", "technical"}
 SCOPE_FIELDS = ("episode_id", "segment_id", "transcript_revision", "line_text", "voice_reference", "defect_ref",
                 "action_authorization_ref")
+BUDGET = ("transcript_sha256", "segments", "max_generation_per_segment")
+
+
+def budget(fields):
+    value = {key: fields.get(key) for key in BUDGET}
+    parts, count = value["segments"], value["max_generation_per_segment"]
+    sha = value["transcript_sha256"]
+    if not (isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha)
+            and isinstance(parts, list) and parts and all(isinstance(x, str) and x.strip() for x in parts)
+            and "".join(parts) == fields.get("line_text") and type(count) is int and count > 0):
+        raise ValueError("audio authorization needs the exact transcript digest, ordered segments and positive per-segment limit")
+    return value
 
 
 def scope(facts):
@@ -25,6 +37,8 @@ def scope(facts):
         item[key] = sorted(values)
     if "target_defect" not in item["required_checks"]:
         raise ValueError("always freeze a check of the directly affected defect")
+    if any(key in facts for key in BUDGET):
+        item.update(budget(facts))
     return item
 
 
