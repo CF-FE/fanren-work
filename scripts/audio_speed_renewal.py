@@ -266,8 +266,15 @@ def checked_audio_receipts(pilot, thread, preparation, source_id, execution_id, 
             or not instant(prepared_at) <= instant(target["frozen_at"]) <= instant(adoption_at)):
         raise ValueError("historical execution must match the target frozen before the actual adoption")
     artifact, slots, refs = executed_speed_manifest(execution, native.get("source_task_id"), site, source_id, standard, True)
-    if retained_review_scope(site, source_id, review) and review.get("execution_comment_id") == execution_id:
-        measurement = review.get("speed_measurement")
+    partial_review = retained_review_scope(site, source_id, review)
+    measurement = review.get("speed_measurement")
+    checks = review.get("checks")
+    if (partial_review or measurement is not None
+            or (isinstance(checks, dict) and checks.get("target_defect") in ("pass", "fail"))):
+        if ((review.get("registration_id"), review.get("artifact_version"), review.get("execution_comment_id")) !=
+                (source_id, site.target_version, execution_id)
+                or not (partial_review or review.get("audio_scope") == expected)):
+            raise ValueError("the retained speed review must refer to the same original execution and frozen scope")
         allowed = {*REFERENCE_FIELDS, "measurement_unit", "method", "minimum_ratio_bps", "artifact_sha256",
                    "pronounced_han_characters", "effective_frames", "sample_rate_hz", "actual_ratio_bps", "segments"}
         if not isinstance(measurement, dict) or measurement.keys() - allowed:
@@ -276,10 +283,10 @@ def checked_audio_receipts(pilot, thread, preparation, source_id, execution_id, 
             site.success_criteria, measurement, refs, review.get("evidence_refs"),
             original_budget["segments"], frozen=standard, execution_slots=slots, execution_artifact_sha256=artifact,
         )
-        checks = review.get("checks")
         if (not isinstance(checks, dict) or checks.get("target_defect") != ("fail" if failed else "pass")
                 or failed and review["outcome"] != "not_met"):
             raise ValueError("the retained speed conclusion contradicts the frozen measurement")
+    if partial_review:
         review = {**review, "audio_scope": expected}
     return {**execution, "audio_scope": expected}, review
 

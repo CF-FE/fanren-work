@@ -299,11 +299,15 @@ class AudioAuthorizationTest(unittest.TestCase):
             dict(review, audio_scope=dict(review["audio_scope"], voice_reference="wrong")),
             dict(review, audio_scope=dict(review["audio_scope"], max_generation_per_segment=2)),
         ):
-            self.assertIs(check_pair(actual, conflicting)[1], conflicting)
+            with self.subTest(conflicting=conflicting), self.assertRaises(ValueError):
+                check_pair(actual, conflicting)
         self.assertIs(check_pair(normalized, review)[1], review)
+        explicit_review = dict(review, audio_scope=expected)
+        self.assertIs(check_pair(actual, explicit_review)[1], explicit_review)
         for conflicting in (
             dict(review, speed_measurement=dict(measurement, artifact_sha256=hashes[1])),
             dict(review, speed_measurement=dict(measurement, segments=list(reversed(measurement["segments"])))),
+            dict(explicit_review, speed_measurement=dict(measurement, segments=list(reversed(measurement["segments"])))),
             dict(review, speed_measurement=dict(measurement, actual_ratio_bps=9600)),
             dict(review, speed_measurement=dict(measurement, reference_ref="another-source")),
             dict(review, outcome="met", checks={"target_defect": "pass"}),

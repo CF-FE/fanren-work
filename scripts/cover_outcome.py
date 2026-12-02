@@ -654,7 +654,7 @@ class Pilot:
             executed, checked_verification = checked_audio_receipts(
                 self, thread, prep, identifier, execution_id, execution, verification,
             )
-            if checked_verification is not verification and (
+            if executed is not execution and verification_id_ref == identifier and (
                     not verified["first_effective_action"]
                     or verified["first_effective_action"] != applied["first_effective_action"]):
                 raise ValueError("the signed historical revision must contain the same actual execution")
