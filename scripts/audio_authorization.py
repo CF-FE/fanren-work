@@ -99,6 +99,8 @@ def verify(thread, scope, policy, before, valid_until=None, *, frozen=None, lega
             if claim.get("authorization_source") != imported["authorization_source"]:
                 raise ValueError("imported G8 source reference does not match the original relay")
             source_ref = imported["approval_ref"]
+            if "approval_ref" in claim and claim["approval_ref"] != source_ref:
+                raise ValueError("imported G8 relay declares a conflicting original approval reference")
         else:
             source_ref = claim.get("approval_ref", "")
         if role != "direct":
@@ -111,9 +113,8 @@ def verify(thread, scope, policy, before, valid_until=None, *, frozen=None, lega
                     raise ValueError("private approval is not independently verified in host policy")
                 origin = checked_external(thread, external, authorizers, expected, row["created_at"])
             else:
-                origin = checked_native(thread, source_ref, authorizers, expected, row["created_at"])
-        if imported is not None and external is None:
-            raise ValueError("an imported G8 relay must bind the original private message")
+                origin = checked_native(thread, source_ref, authorizers, expected, row["created_at"],
+                                        policy.get("audio_native_approvals", {}).get(source_ref))
     match_original(claim, expected)
     if not legacy and origin["actor_id"] not in authorizers:
         # The original grant, not the relay account, has business approval authority.
@@ -147,13 +148,25 @@ def match_original(fields, expected):
         raise ValueError("authorization does not approve the exact audio repair, version, segments and budget")
 
 
-def checked_native(thread, source_ref, authorizers, expected, before):
+def checked_native(thread, source_ref, authorizers, expected, before, pin):
     source_id = source_ref.rpartition(":")[-1]
     source = thread.comments.get(source_id)
     if (not immutable(thread, source, before) or thread.reference(source_id) != source_ref
             or source["author_type"] not in NATIVE_MEMBER or source["author_id"] not in authorizers):
         raise ValueError("relay lacks an immutable original approval from the authorized member")
-    original = decode(thread.document(source) or "")
+    document = thread.document(source)
+    if document is None:
+        if pin is None or not source["content"].strip() or any(
+            line.strip() == "FANREN-ADR005" for line in source["content"].splitlines()
+        ):
+            raise ValueError("original native prose approval is not pinned or has an incomplete structured receipt")
+        proof = event(thread, source)
+        if (pin["actor_id"] != proof["actor_id"] or pin["sha256"] != proof["sha256"]
+                or instant(pin["created_at"]) != instant(proof["created_at"])):
+            raise ValueError("original native approval author, time or bytes differ from the host pin")
+        match_original(pin["grant"], expected)
+        return {**proof, "format": "host_verified_native_prose"}
+    original = decode(document)
     if "approval_ref" in original:
         raise ValueError("the cited native original must not itself be a relay")
     match_original(original, expected)
@@ -178,7 +191,6 @@ def revokes(thread, policy, ref, references, origin):
         return (thread.fields(sibling) or {}).get("approval_ref") == origin
     except ValueError:
         return False
-
 
 
 def checked_external(thread, imported, authorizers, expected, before):

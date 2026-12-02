@@ -186,6 +186,82 @@ class AudioAuthorizationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "host pin"):
             self.pilot.prepare(self.prepare())
 
+    def pin_native_approval(self):
+        self.rows[ORIGINAL]["content"] = "批准同一话轮两片各一次，沿用原词原声线。"
+        self.policy["audio_native_approvals"] = {ref(ORIGINAL): dict(
+            actor_id=OWNER, created_at=AT, sha256=digest(self.rows[ORIGINAL]["content"]), grant=GRANT)}
+        text = f"G8 原消息 Sentinel_{'b' * 32}；原卡转达评论 {ORIGINAL}。"
+        self.rows[COPY] = row(COPY, G8, dict(GRANT, authorization_source=text), kind="member", when=LATER)
+        body = self.rows[COPY]["content"].replace('"candidate_id"', r'"candidate\_id"')
+        body = body.replace(": [\n", ": \\[\n").replace("  ]", "  \\]").replace("Sentinel_", r"Sentinel\_")
+        self.rows[COPY]["content"] = body
+        self.policy["audio_imported_relays"] = {ref(COPY): dict(
+            approval_ref=ref(ORIGINAL), poster_sha256=digest(body), authorization_source=text)}
+
+    def test_pinned_native_prose_and_escaped_g8_relay_share_one_original_grant(self):
+        self.pin_native_approval()
+        previous = snapshot()
+        previous.update(question_key="closed previous round", target_version="v1")
+        self.snap["prior_registration_id"] = self.pilot.rules.register(previous)["registration_id"]
+        first = self.pilot.register(self.prepare())
+        proof = first["audio_authorization"]
+        self.assertEqual((proof["role"], proof["origin"]["ref"], proof["origin"]["created_at"], proof["poster"]["actor_id"]),
+                         ("g8", ref(ORIGINAL), AT, G8))
+        self.assertNotIn("session_ref", proof["origin"])
+        before = list(self.requests)
+        sibling = uid(80)
+        self.rows[sibling] = row(sibling, MIKA, dict(GRANT, approval_ref=ref(ORIGINAL)), when=LATER)
+        self.snap["question_key"] = "same approved prose, new relay comment"
+        self.snap["facts"]["action_authorization_ref"] = ref(sibling)
+        with self.assertRaisesRegex(ValueError, "already belongs"):
+            self.pilot.register(self.prepare())
+        self.assertEqual(self.requests, before)
+        with self.pilot.rules.transaction() as conn:
+            reserved = conn.execute("SELECT origin_ref, registration_id FROM fanren_audio_authorization_uses").fetchall()
+        self.assertEqual([tuple(item) for item in reserved],
+                         [(ref(ORIGINAL), first["target_receipt"]["target"]["registration_id"])])
+
+    def test_native_prose_requires_unchanged_original_verified_mapping_and_strict_relay(self):
+        def no_mapping():
+            self.policy.pop("audio_native_approvals")
+
+        def scoped_conflict():
+            self.policy["audio_native_approvals"][ref(ORIGINAL)]["grant"] = dict(GRANT, max_generation_per_segment=2)
+
+        def bad_relay():
+            self.rows[COPY]["content"] = self.rows[COPY]["content"].replace('"state": "approved",',
+                                                                             '"state": "approved", "state": "approved",')
+            self.policy["audio_imported_relays"][ref(COPY)]["poster_sha256"] = digest(self.rows[COPY]["content"])
+
+        for action, error in [(lambda: self.rows.pop(ORIGINAL), "immutable original"),
+                              (no_mapping, "not pinned"), (scoped_conflict, "exact audio repair"),
+                              (lambda: self.rows[ORIGINAL].update(content="换了正文"), "host pin"),
+                              (lambda: self.rows[ORIGINAL].update(author_id=OTHER), "authorized member"),
+                              (lambda: self.rows[ORIGINAL].update(created_at=LATER, updated_at=LATER), "host pin"),
+                              (bad_relay, "duplicate field")]:
+            with self.subTest(error=error):
+                self.pin_native_approval()
+                saved = dict(self.rows[ORIGINAL])
+                action()
+                with self.assertRaisesRegex(ValueError, error):
+                    self.pilot.register(self.prepare())
+                self.rows[ORIGINAL] = saved
+        self.assertEqual(self.requests, [])
+
+    def test_revoking_original_prose_or_its_g8_relay_also_blocks_other_relay(self):
+        self.pin_native_approval()
+        sibling = uid(80)
+        self.rows[sibling] = row(sibling, MIKA, dict(GRANT, approval_ref=ref(ORIGINAL)), when=LATER)
+        self.snap["facts"]["action_authorization_ref"] = ref(sibling)
+        for referenced in (ORIGINAL, COPY):
+            with self.subTest(referenced=referenced):
+                self.rows[OTHER] = row(OTHER, OWNER, dict(kind="authorization", state="revoked",
+                                                        authorization_comment_id=referenced), kind="member", when=AFTER)
+                with self.assertRaisesRegex(ValueError, "revoked"):
+                    self.pilot.register(self.prepare())
+        self.assertEqual(self.requests, [])
+
+
     def test_replay_and_legacy_readback(self):
         self.relay()
         old = snapshot()
