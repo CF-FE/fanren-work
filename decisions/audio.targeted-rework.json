@@ -18,6 +18,7 @@
   ],
   "preferences": [
     "Repair only the frozen native segment and retain unaffected accepted audio.",
-    "Keep the approved frozen words and same character voice. Hold for a qualified listener if the exact repair remains unverified."
+    "Keep the approved frozen words and same character voice. Hold for a qualified listener if the exact repair remains unverified.",
+    "If the current independent result proves that the executed artifact missed its frozen speech-speed target, preserve the same action and transcript and use one new attempt for each verified slow segment. Preserve a passing segment and require a new measured adjustment. An unconfirmed job or a different quality failure has no speech-speed renewal."
   ]
 }

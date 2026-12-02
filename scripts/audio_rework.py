@@ -39,6 +39,8 @@ def scope(facts):
         raise ValueError("always freeze a check of the directly affected defect")
     if any(key in facts for key in BUDGET):
         item.update(budget(facts))
+    if "speed_adjustments" in facts:
+        item["speed_adjustments"] = facts["speed_adjustments"]
     return item
 
 
