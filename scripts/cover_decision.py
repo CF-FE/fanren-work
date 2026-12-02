@@ -42,7 +42,7 @@ def project_snapshot(value):
 
 def requires_audio_authorization(snapshot):
     from audio_rework import BUDGET, SCENE as AUDIO_SCENE
-    return snapshot["scene"] == AUDIO_SCENE and any(key in snapshot["facts"] for key in BUDGET)
+    return snapshot["scene"] == AUDIO_SCENE and any(key in snapshot["facts"] for key in (*BUDGET, "speed_adjustments"))
 
 
 def main():
@@ -121,6 +121,8 @@ def main():
                     if rc == 0:
                         try:
                             output["direct_outcome"] = tool.recover_outcomes(args.registration_id)
+                            if args.command == "flush" and args.registration_id and (ticket := tool.speed_ticket(args.registration_id)):
+                                output["audio_speed_ticket"] = ticket
                         except (KeyError, ValueError, OSError, sqlite3.Error, subprocess.SubprocessError, httpx.HTTPError) as error:
                             output["direct_outcome"] = {"status": "pending",
                                 "reason": type(error).__name__ if isinstance(error, httpx.HTTPError) else str(error)}

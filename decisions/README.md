@@ -67,6 +67,15 @@ python -m decision_service.project_rules --config "$RUN_BINDING" --checkpoint "$
 
 **宿主发布与回退。** 维护方先备份实际仓库提交、启动器和绑定配置并做 SQLite 一致性备份，原检查点继续单写，禁止换空库。按原变更流程在 Mac 更新 `~/.config/decision-service/fanren-cover/run` 所指 checkout，核 `HEAD`、`binding.json` 的项目与场景、`pilot.json` 的两角色及原批准绑定；不要输出凭据或私域原文。用实际入口、隔离检查点及非生产服务回读注册目标和来源，验证角色拒绝、同源重放和旧登记；生产仅查原号状态，真实首单由负责人执行。需回退时暂停新音频授权，回切原启动器所指发布提交及私有配置；保留现有 SQLite、原事件和出箱，不恢复到旧库重置额度。新适配器的待发项待同版本恢复，旧登记仍走原读回；不动封面及通用审计。
 
+### 语速失败续额
+
+该常规授权仅覆盖凡人本场景。维护方将可回查的原生授权原件固定到宿主私有 `pilot.json` 的 `audio_speed_renewal`，包含 `issue_id`、`comment_id`、`actor_id`、`sha256`。适配器在线读取原成员原件，锁作者、项目、时间和未经修改的摘要。移除此绑定即可停开新续额。历史出箱保留。
+
+- 原具名审核员在常规 `verification` 回件添 `speed_measurement`。方法为 `rms-184-10ms-trim-outer-silence`，先以 10ms、RMS 184 判首尾并保留内部停连。记录冻结标准 `minimum_ratio_bps` 和独立复算 `actual_ratio_bps`（90% 填 9000），成品 `artifact_sha256`，以及逐原段有序 `segments`（每段含 `sha256`、`actual_ratio_bps`）。执行回件证据应含本版成品与每段 WAV 摘要，独立回件也须列本版成品摘要。冻结目标使用明确的「整轮字速至少参考值90%」或等价固定句式。结果已确认且语速这一冻结必验项失败时才可续额。
+- 负责人照常 `register --require-outcome`，同原工作单元、新产物版和新问题键，`prior_registration_id` 指向失败版，`action_authorization_ref` 指向上述原生规则。沿用台本文字、摘要、声线、分段、原目标和节点，加 `speed_adjustments`（用从 0 开始的原段索引作键，每个确需改的段写本轮新调整）。原生 prepare 应保留同一 `audio_scope`。相同失败 WAV、不同观察或转达仍只得同一份额度；如原失败版已有后继（含 P023 首轮的既有二轮），续办该后继。
+- 目标收到后沿普通 `record` 记原采用。生产宿主的普通 `flush --registration-id` 可读确认后的 `audio_speed_ticket`，含允许生成的段索引、各一次、应复用的 WAV 摘要及具体调整。Win 现有受监督入口用经授权调用方拿到的 Mac 原号读回调用 `audio_speed_slots.SpeedSlots`。生成只在原 GPU 排程和实时准入通过、槽返回 `claimed` 时发起。槽若返回 `existing`（含 Job ID 暂空），查原生 Job，禁止重发。原 Win 账用一个持久 SQLite 文件，调用方不可传入自行编写的票据。
+- 只有真实新成品仍未达同一冻结目标、取得新的独立核证，才评估下一轮。达到目标、证据不足、其他质量失败或原 Job 未知时停在原责任链。续额不等于采用候选、接缝通过或整集验收。
+
 ### 日常入口
 
 现场以凡人宿主原 `run register`、`run record` 和 `run flush` 为主。沿真实工作线程原本就会留下的准备、采用、执行及核验评论，在末段追加一行 `FANREN-ADR005` 和一个 JSON 对象。正文给人阅读，末段沿上表核角色、版本和原件。不要为同一个业务动作再写一份旁账。已有有效业务批准沿原卡引用。试点本身不增加任何生成或其他额度。

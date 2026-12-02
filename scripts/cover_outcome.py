@@ -12,6 +12,7 @@ from decision_service.project_rules import ProjectRules, Site, instant, stable_i
 from decision_service.storage import canonical
 from audio_rework import SCENE as AUDIO_SCENE, scope as audio_scope, verify as verify_audio
 from audio_authorization import verify as verify_authorization
+from audio_speed_renewal import authorization as speed_authorization, policy_receipt as speed_policy_receipt
 
 
 COVER_SCENE = "cover.internal_review"
@@ -210,8 +211,16 @@ class Pilot:
             with self.rules.transaction() as conn:
                 old = conn.execute("SELECT prepare FROM fanren_outcome_units WHERE id=?", (identifier,)).fetchone()
             frozen = json.loads(old["prepare"]).get("audio_authorization") if old else None
-            authorization = thread.check_audio_authorization(audio_scope(site.facts), receipt_at,
-                frozen=frozen, legacy=old is not None and frozen is None)
+            if "speed_adjustments" in site.facts:
+                if frozen is None:
+                    authorization = speed_authorization(self, thread, receipt_at)
+                else:
+                    if frozen["role"] != "speed_renewal" or frozen["poster"] != speed_policy_receipt(thread, receipt_at):
+                        raise ValueError("standing speed approval differs from the frozen original")
+                    authorization = frozen
+            else:
+                authorization = thread.check_audio_authorization(audio_scope(site.facts), receipt_at,
+                    frozen=frozen, legacy=old is not None and frozen is None)
         producer, reviewer = uuid(fields["producer_id"]), uuid(fields["reviewer_id"])
         if reviewer in (allowed["lead_id"], producer):
             raise ValueError("independent native reviewer must differ from both lead and producer")
@@ -291,7 +300,32 @@ class Pilot:
                 or instant(occurred) != instant(record["observed_at"])
                 or instant(occurred) < instant(frozen["frozen_at"])):
             raise ValueError("audio adoption does not match the confirmed native target and time")
-        thread.check_audio_authorization(audio_scope(site.facts), occurred, frozen=proof)
+        if proof["role"] == "speed_renewal":
+            current = speed_authorization(self, thread, occurred, allow_newer_review=True)
+            if any(current[key] != proof[key] for key in ("authority_key", "poster", "scope", "renewal")):
+                raise ValueError("the prior speed failure or eligible segments changed before adoption")
+        else:
+            thread.check_audio_authorization(audio_scope(site.facts), occurred, frozen=proof)
+
+    def speed_ticket(self, identifier):
+        with self.rules.transaction() as conn:
+            row = conn.execute("SELECT prepare, snapshot FROM fanren_outcome_units WHERE id=?", (identifier,)).fetchone()
+            target = conn.execute("""SELECT receipt FROM fanren_outcome_outbox
+                WHERE id=? AND operation='target' AND receipt IS NOT NULL""", (identifier,)).fetchone()
+        proof = json.loads(row["prepare"]).get("audio_authorization") if row else None
+        if not proof or proof["role"] != "speed_renewal" or target is None:
+            return None
+        applied = self.confirmed_registration(identifier)
+        application = applied["application"]
+        if not application or application["effective_candidate_id"] != "retake-segment" or applied["first_effective_action"]:
+            return None
+        site = Site.model_validate_json(row["snapshot"])
+        self.check_audio_application(identifier, {"kind": "application", **application})
+        return {"registration_id": identifier, "registration_revision": applied["revision"],
+                "target_revision": json.loads(target["receipt"])["target"]["registration_revision"],
+                "workspace_id": site.workspace_id, "project_id": site.project_id, "issue_id": site.task_id,
+                "unit_id": site.unit_id, "artifact_version": site.target_version, "grant_id": proof["authority_key"],
+                "scope": audio_scope(site.facts), **proof["renewal"]}
 
     def recover_outcomes(self, identifier=None):
         if identifier is None:
@@ -470,6 +504,7 @@ class Pilot:
                                 site.sample_kind, site.unit_id_source)
                             or instant(site.observed_at) < instant(previous.observed_at)):
                         raise ValueError("audio successor must link the existing source unit, goal and node with a new version")
+                    self.check_speed_successor(conn, site, identifier, preparation)
                 elif conn.execute("""SELECT 1 FROM sites
                     WHERE json_extract(input,'$.project_id')=? AND json_extract(input,'$.task_id')=?
                       AND json_extract(input,'$.unit_id')=? AND json_extract(input,'$.scene')=?""",
@@ -478,7 +513,8 @@ class Pilot:
                 conn.execute("INSERT INTO fanren_outcome_units VALUES (?,?,?,?)",
                              (identifier, canonical(preparation), canonical(selected), canonical(staged)))
                 if authorization := preparation.get("audio_authorization"):
-                    self.reserve_audio_authorization(conn, identifier, authorization["origin"]["ref"])
+                    self.reserve_audio_authorization(conn, identifier,
+                                                     authorization.get("authority_key", authorization["origin"]["ref"]))
             saved_snapshot = staged
         result = self.rules.register(saved_snapshot)
         if result["route"] != "v2":
@@ -507,7 +543,19 @@ class Pilot:
             }
             if attestation := authorization["origin"].get("attestation"):
                 output["audio_authorization"]["attestation_ref"] = attestation["ref"]
+            if authorization["role"] == "speed_renewal":
+                output["audio_authorization"]["renewal"] = authorization["renewal"]
         return output
+
+    def check_speed_successor(self, conn, site, identifier, preparation):
+        candidate = preparation.get("audio_authorization") or {}
+        earlier = conn.execute("""SELECT prepare FROM fanren_outcome_units
+            WHERE id<>? AND json_extract(snapshot, '$.prior_registration_id')=?""",
+            (identifier, site.prior_registration_id)).fetchall()
+        if any(candidate.get("role") == "speed_renewal"
+               or (json.loads(row["prepare"]).get("audio_authorization") or {}).get("role") == "speed_renewal"
+               for row in earlier):
+            raise ValueError("the prior failure already has a successor registration; recover its original round")
 
     def observe(self, identifier, raw):
         with self.rules.transaction() as conn:
@@ -533,8 +581,12 @@ class Pilot:
         verified = self.confirmed_registration(verification_id_ref, verification["registration_revision"])
         if site.scene == AUDIO_SCENE:
             proof = prep.get("audio_authorization")
-            thread.check_audio_authorization(audio_scope(site.facts), adoption_at, valid_until=execution_at,
-                                             frozen=proof, legacy=proof is None)
+            if proof and proof["role"] == "speed_renewal":
+                if speed_policy_receipt(thread, adoption_at) != proof["poster"]:
+                    raise ValueError("the executed renewal must preserve the original policy authorization")
+            else:
+                thread.check_audio_authorization(audio_scope(site.facts), adoption_at, valid_until=execution_at,
+                                                 frozen=proof, legacy=proof is None)
             checked = self.rules.inspect(verification_id_ref)["frozen"]
             if checked["scene"] != site.scene:
                 raise ValueError("the verification registration belongs to a different scene")

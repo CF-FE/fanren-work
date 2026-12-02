@@ -339,6 +339,79 @@ class AudioAuthorizationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "revoked"):
             thread.check_audio_authorization(scope(site.facts), LATER, valid_until=AFTER, frozen=prep["audio_authorization"])
 
+    def test_normal_registration_renews_only_verified_speed_failure_and_deduplicates(self):
+        from audio_speed_renewal import SPEED_METHOD
+
+        execution_id, review_id, policy_id = [uid(i) for i in (120, 121, 122)]
+        prior = snapshot()
+        prior.update(question_key="prior check", success_criteria="整轮字速至少参考值90%")
+        prior_id = self.pilot.rules.register(prior)["registration_id"]
+        with self.pilot.rules.transaction() as conn:
+            conn.execute("INSERT INTO fanren_outcome_units VALUES (?,?,?,?)",
+                         (prior_id, canonical({"producer_id": LEAD, "reviewer_id": REVIEW}),
+                          "null", canonical(Site.model_validate(prior).model_dump())))
+        self.rows[policy_id] = row(policy_id, OWNER, {}, kind="member")
+        self.rows[policy_id]["content"] = "/note\n只续未达冻结语速的原段，每片一次。"
+        self.policy["audio_speed_renewal"] = dict(issue_id=I, comment_id=policy_id, actor_id=OWNER,
+                                                   sha256=digest(self.rows[policy_id]["content"]))
+        hashes = [ch * 64 for ch in "abc"]
+        refs = ["sha256:" + item for item in hashes]
+        fields = dict(artifact_version="v2", unit_id=prior["unit_id"], audio_scope=scope(prior["facts"]))
+        self.rows[execution_id] = row(execution_id, LEAD, dict(fields, kind="execution", evidence_refs=refs))
+        measurement = dict(method=SPEED_METHOD, artifact_sha256=hashes[0], minimum_ratio_bps=9000,
+                           actual_ratio_bps=8000, segments=[
+                               dict(sha256=hashes[1], actual_ratio_bps=8000),
+                               dict(sha256=hashes[2], actual_ratio_bps=9000)])
+        self.rows[review_id] = row(review_id, REVIEW, dict(fields, kind="verification",
+            execution_comment_id=execution_id, registration_id=prior_id, outcome="not_met", checks={"target_defect": "fail"},
+            speed_measurement=measurement, evidence_refs=refs))
+        allow = dict(registration_id=prior_id, project_id=P, revision=1)
+        result = dict(outcome="not_met", application={"effective_candidate_id": "retake-segment"},
+                      application_artifact_version="v2", verification_artifact_version="v2",
+                      recorded_at=AT, execution=dict(event_id=execution_id, evidence_ref=ref(execution_id)),
+                      verification=dict(event_id=review_id, evidence_ref=ref(review_id), occurred_at=AT))
+        self.snap.update(question_key="the next repair", prior_registration_id=prior_id, target_version="v3",
+                         success_criteria=prior["success_criteria"])
+        self.snap["facts"].update(action_authorization_ref=ref(policy_id), defect_ref=ref(execution_id),
+                                  speed_adjustments={"0": "首句一气接续"})
+
+        def actual_prepare():
+            raw = self.prepare()
+            self.rows[PREP]["content"] = self.rows[PREP]["content"].replace('"artifact_version": "v2"',
+                                                                          '"artifact_version": "v3"')
+            return raw
+
+        with patch.object(self.pilot, "current", side_effect=lambda _id, path: (
+            dict(status="not_met", reference=allow) if path == "/outcome" else
+            dict(current=True, reference=allow, observation=result)
+        )):
+            first = self.pilot.register(actual_prepare())
+            proof = first["audio_authorization"]
+            self.assertEqual(proof["renewal"]["indexes"], [0])
+            self.assertEqual(proof["renewal"]["reuse"], {"1": hashes[2]})
+            identifier = first["target_receipt"]["target"]["registration_id"]
+            self.assertIsNone(self.pilot.speed_ticket(identifier))
+            self.assertEqual(self.pilot.register(actual_prepare()), first)
+            adopted = uid(123)
+            self.rows[adopted] = row(adopted, LEAD, dict(
+                kind="adoption", unit_id=self.snap["unit_id"], artifact_version="v3", candidate_id="retake-segment",
+                registration_id=identifier, registration_revision=first["target_receipt"]["target"]["registration_revision"]),
+                when=AFTER)
+            application = dict(kind="application", effective_candidate_id="retake-segment", selection="recommended",
+                reason="same words and voice; one measured adjustment", revision=1, artifact_version="v3", task_id=I,
+                unit_id=self.snap["unit_id"], observed_at=AFTER, evidence_refs=[ref(adopted)])
+            self.pilot.check_audio_application(identifier, application)
+            self.pilot.rules.record(identifier, application)
+            self.pilot.rules.flush(self.pilot.client)
+            ticket = self.pilot.speed_ticket(identifier)
+            self.assertEqual((ticket["indexes"], ticket["adjustments"], ticket["scope"]["max_generation_per_segment"]),
+                             ([0], {"0": "首句一气接续"}, 1))
+            self.snap["question_key"] = "duplicate relay or observation"
+            with self.assertRaisesRegex(ValueError, "already has a successor"):
+                self.pilot.register(actual_prepare())
+        with self.pilot.rules.transaction() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM fanren_audio_authorization_uses").fetchone()[0], 1)
+
     def test_record_guards_only_new_audio_adoption_and_rechecks_revocation(self):
         self.relay()
         registered = self.pilot.register(self.prepare())
