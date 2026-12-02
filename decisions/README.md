@@ -69,13 +69,34 @@ python -m decision_service.project_rules --config "$RUN_BINDING" --checkpoint "$
 
 ### 语速失败续额
 
-该常规授权仅覆盖凡人本场景。维护方将可回查的原生授权原件固定到宿主私有 `pilot.json` 的 `audio_speed_renewal`，包含 `issue_id`、`comment_id`、`actor_id`、`sha256`。适配器在线读取原成员原件，锁作者、项目、时间和未经修改的摘要。移除此绑定即可停开新续额。历史出箱保留。
+该常规授权仅覆盖凡人本场景。维护方将可回查的原生授权原件固定到宿主私有 `pilot.json` 的 `audio_speed_renewal`，包含 `issue_id`、`comment_id`、`actor_id`、`sha256`。适配器在线读取原成员原件，锁作者、项目、时间和未经修改的摘要。移除此绑定即可停开新续额。单笔放行时在该绑定加 `pilot_source`，以原 `registration_id`、已独立核证的主 `artifact_sha256` 和确需修改的 `slot_ids` 限定范围。历史出箱保留。
 
 - 首次冻结在 `audio_scope` 与登记 facts 同时锁 `speed_standard`。按实际已采用参照填写 `reference_id`、`measurement_unit=pronounced_han_characters/second`、`reference_characters`、`reference_effective_frames`、`reference_sample_rate_hz`、`minimum_ratio_bps`（90% 填 9000），以及按分段顺序的 `slots`，逐个填真实 `slot_id` 与冻结发音汉字数 `pronounced_han_characters`。冻结目标写明如「整轮字速至少参考值90%」。旧单如只有文字百分比，且当时的原卡中有可验证的精确参照，允许在宿主按原登记号核证 `audio_prior_speed_standards`。核证绑定原角色于旧登记前发布的原评论、原文摘要、冻结台本摘要和原参照规范化值。新登记须把这些值写入事前标准，附历史来源；旧登记及其目标版本保留原样。找不到原精确参照时保留待补证。
-- 执行回件在证据列本版成品及各 WAV 摘要，将本版主回拼件单独标为 `speed_artifact_sha256`，在 `speed_slots` 逐槽列 `slot_id / sha256` 与原 Job ID 或原复用引用。原具名审核员在 `verification.speed_measurement` 复述原冻结参照、单位、标准与方法 `rms-184-10ms-trim-outer-silence`，合件填 `artifact_sha256`、`pronounced_han_characters`、`effective_frames`、`sample_rate_hz`，并逐原生段填对应槽和摘要及同样的字数、有效帧率。系统根据整数帧求精确比率、用冻结声学口径判等，显示的四舍五入值不参与放行。仅语速这一冻结必验项的当前独立失败可续额。
+- 执行回件在证据列本版成品及各 WAV 摘要，将本版主回拼件单独标为 `speed_artifact_sha256`，在 `speed_slots` 逐槽列 `slot_id / sha256` 与原 Job ID 或原复用引用。原具名审核员在 `verification.speed_measurement` 复述原冻结参照、单位、标准与方法 `rms-184-10ms-trim-outer-silence`，合件填 `artifact_sha256`、`pronounced_han_characters`、`effective_frames`、`sample_rate_hz`，并逐原生段填对应槽和摘要及同样的字数、有效帧率。系统根据整数帧求精确比率、用冻结声学口径判等，显示的四舍五入值不参与放行。仅语速这一冻结必验项的当前独立失败可续额。经过上条核证的旧 Win 分片回执可直接沿原执行评论读取：`pace` 内原话轮 WAV 是主件，按冻结顺序的 `partN.wav` 必须与 `wav_sha256`、同执行 Run/登记修订的原 `api_actions` 一一对账。旧评论原样保留。
 - 负责人照常 `register --require-outcome`，同原工作单元、新产物版和新问题键，`prior_registration_id` 指向失败版，`action_authorization_ref` 指向上述原生规则。沿用台本文字、摘要、声线、分段、原目标和节点，加 `speed_adjustments`（用从 0 开始的原段索引作键，每个确需改的段写本轮新调整）。原生 prepare 应保留同一 `audio_scope`。相同失败 WAV、不同观察或转达仍只得同一份额度；如原失败版已有后继（含 P023 首轮的既有二轮），续办该后继。
-- 目标收到后沿普通 `record` 记原采用。生产宿主 `run audio-speed-ticket <登记号>` 以只读 SQLite 和精确 GET 取票，含真实槽名、允许生成段、应复用 WAV 摘要和具体调整。原 Win 受监督 SSH 入口在现有随机挑战和原生当前 Run 鉴权中调用 `request_ticket / answer_ticket / verify_ticket_reply`，准入方须提供同一原 Run 的有效 GPU 窗口（`window_id / run_id / status=open / not_before / expires_at`）。Win 用 `SpeedSlots.claim(登记号, 原槽ID)`，到期、取消及无窗口均不新领；已领原槽单独用 `lookup` 查原 Job，回包不明禁止重发。原 Win 账用一个持久 SQLite 文件，无独立票据输入口。
+- 目标收到后沿普通 `record` 记原采用。`run audio-speed-ticket <登记号>` 只读原 SQLite，并 GET 同登记当前目标；已采用、未执行、仍为当前目标才可能给出执行票。撤销常规授权仍沿原原件，用 `FANREN-ADR005` 的 `kind:authorization / state:revoked / authorization_comment_id`，或由发布方关停原政策绑定。Win 不接受 CLI 或独立文件传票；Mac 端通过原 SSH challenge 读票，再逐次复核当前原生 Run、负责人本人未编辑的调度评论和原 GPU0 窗。
 - 只有真实新成品仍未达同一冻结目标、取得新的独立核证，才评估下一轮。达到目标、证据不足、其他质量失败或原 Job 未知时停在原责任链。续额不等于采用候选、接缝通过或整集验收。
+
+### 语速执行票原 SSH 桥接入
+
+由发布方同版安装 `scripts/audio_speed_bridge.py`、`scripts/audio_speed_slots.py`、`scripts/audio_speed_supervisor.py`，使用原 `rerecord_authority.py`（SHA-256 `45901b3b7899c106d1848cf9b2056e67c1b7f2f54c369ee13e206f6d311e7ec7`），不修改该脚本、现用二轮入口或历史账。私有 `audio-speed-bridge.json` 与桥同目录，由宿主维护，不接收调用者传入的配置或凭据。两端绑定 `workspace_id`、`project_id`、`owner_id`（现任原负责人 Agent）、`authority_bridge`（原桥绝对路径）；`enable_execution` 默认不设或 `false`。Mac 另设原 `ssh_host` 别名、原 `launcher` 绝对路径、`win_python`、`win_entry`（Win 绝对路径），以及 `schedule` 的 `issue_id / thread_id / actor_id`，仅接原共享调度卡和有权发正式交窗的原生 Agent。Win 另设 `workspace_root` 和 `episodes`：键为准入的原 Issue UUID，值为同卡的 `{continuation: 工作区内现有 continue_episode.py 相对路径, sha256: 实际摘要}`；无绑定或台本、原声线、分片边界不合均拒绝，不为每轮新增 UUID 或片槽白名单。该适配器走既有 CustomVoice `load_cast` / 受监督单片路径；未接入的话轮或其他引擎不自动降级。
+
+原调度者在**既有正式交窗回执**末尾追加 `FANREN-GPU-WINDOW-V1` 与以下 JSON 对象（占位替换成实际值，原正文保留，不使用 Markdown 代码围栏）。原生回执 UUID 即 `window_id`，`run_id` 取已启动的获窗执行 Run。起初仅有预约时沿原排程留预约，待实际 Run 身份可读且通过准入后签正式短窗。
+
+```json
+{"resource":"win-work/GPU0","status":"open","issue_id":"执行原卡 UUID","run_id":"执行 Run UUID","registration_id":"登记 UUID","target_revision":2,"slot_ids":["冻结原槽 ID"],"not_before":"含时区的实际开始时间","expires_at":"含时区的实际到期时间"}
+```
+
+若实际到期另记，原调度者沿同线程附 `resource`、`status:"expiry"`、`window_id`、`expires_at`；只能补缺或收紧既有截止，不能把过期窗口延长。交回、撤销同样在原调度回执留 `resource`、`status:"returned"` 或 `"revoked"`、`window_id`。原生窗口被新的正式交窗取代时不再可用。预约、资源空闲、无明确结束时刻或只有文字的旧交窗均不签新票；禁止根据当前时间推算时长。正式启用前须将机器块接入原开窗、到期和回窗动作，不能并行维护无关的排程表。
+
+从原负责人 Run 的 Mac 入口执行只读探针及精确核账：
+
+```sh
+python3 -I -B -X utf8 "$BRIDGE" mac probe
+python3 -I -B -X utf8 "$BRIDGE" mac check "$ISSUE" "$REGISTRATION" "$TARGET_REV" "$SLOT"
+```
+
+`probe` 复用已知主机与原 nonce 帧，不读票、不建账、不竞争 GPU0。`check` 不取新票：`complete` 含原 Job 动作键、PID、终态/请求/WAV 摘要；`reconcile` 保留原 `request.json` / `run.json` / WAV，查原动作，不重投；`unclaimed` 只说明通用检查点未见该槽，不检查专用二轮或表示可以提交。新票未启用时不得执行下一步。放行后，原负责人从同一活跃 Run 向冻结线程用原生评论添加单行 `FANREN-AUDIO-SPEED-V1 <登记UUID> r<目标修订> <原槽ID> <实际RunUUID> <正式交窗评论UUID>`；将该评论 UUID 给 `mac run "$ISSUE" "$REGISTRATION" "$TARGET_REV" "$SLOT" "$DISPATCH_COMMENT"`。Win 在原 GPU0 互斥下读票、按当前资源准入，先持久记录同一动作键再进原 Job 监督器；窗口在领槽、启动 worker 和真实调用前均核到期。断线先 `check` 同登记同槽，不复用过期授权。停发时关闭两端 `enable_execution` 和原新票政策绑定，留通用 `audio-speed-state` 和旧账；只读 `check` 继续可用。
 
 ### 日常入口
 

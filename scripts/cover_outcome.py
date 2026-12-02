@@ -14,7 +14,9 @@ from decision_service.project_rules import Configuration, ProjectRules, Site, in
 from decision_service.storage import canonical
 from audio_rework import SCENE as AUDIO_SCENE, scope as audio_scope, verify as verify_audio
 from audio_authorization import verify as verify_authorization
-from audio_speed_renewal import authorization as speed_authorization, policy_receipt as speed_policy_receipt
+from audio_speed_renewal import (
+    authorization as speed_authorization, checked_execution_scope, policy_receipt as speed_policy_receipt,
+)
 
 
 COVER_SCENE = "cover.internal_review"
@@ -332,7 +334,8 @@ class Pilot:
             row = conn.execute("SELECT prepare, snapshot FROM fanren_outcome_units WHERE id=?", (identifier,)).fetchone()
             target = conn.execute("""SELECT receipt FROM fanren_outcome_outbox
                 WHERE id=? AND operation='target' AND receipt IS NOT NULL""", (identifier,)).fetchone()
-        proof = json.loads(row["prepare"]).get("audio_authorization") if row else None
+        preparation = json.loads(row["prepare"]) if row else {}
+        proof = preparation.get("audio_authorization")
         if not proof or proof["role"] != "speed_renewal" or target is None:
             return None
         applied = self.confirmed_registration(identifier)
@@ -341,9 +344,15 @@ class Pilot:
             return None
         site = Site.model_validate_json(row["snapshot"])
         self.check_audio_application(identifier, {"kind": "application", **application})
+        frozen = json.loads(target["receipt"])["target"]
+        current = self.current(identifier, "/outcome")
+        fields = ("registration_id", "project_id", "registration_revision", "frozen_at")
+        if current["status"] != "pending" or any(current["target"][k] != frozen[k] for k in fields):
+            raise ValueError("the exact live target no longer matches this unexecuted speed registration")
         return {"registration_id": identifier, "registration_revision": applied["revision"],
-                "target_revision": json.loads(target["receipt"])["target"]["registration_revision"],
+                "target_revision": frozen["registration_revision"],
                 "workspace_id": site.workspace_id, "project_id": site.project_id, "issue_id": site.task_id,
+                "thread_id": site.origin.parent_comment_id, "producer_id": preparation["producer_id"],
                 "unit_id": site.unit_id, "artifact_version": site.target_version, "grant_id": proof["authority_key"],
                 "scope": audio_scope(site.facts), **proof["renewal"]}
 
@@ -630,7 +639,8 @@ class Pilot:
             checked = self.rules.inspect(verification_id_ref)["frozen"]
             if checked["scene"] != site.scene:
                 raise ValueError("the verification registration belongs to a different scene")
-            verify_audio(site.facts, checked["facts"], execution, verification)
+            executed = checked_execution_scope(self, thread, prep, identifier, execution_id, execution)
+            verify_audio(site.facts, checked["facts"], executed, verification)
         application = applied["application"]
         action = applied["first_effective_action"]
         adoption_ref, execution_ref = thread.reference(adoption_id), thread.reference(execution_id)

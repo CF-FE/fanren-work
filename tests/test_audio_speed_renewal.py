@@ -6,11 +6,12 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 from subprocess import CompletedProcess
+from types import SimpleNamespace
 import json
 from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from audio_speed_renewal import SPEED_METHOD, SPEED_UNIT, qualify
+from audio_speed_renewal import SPEED_METHOD, SPEED_UNIT, executed_speed_manifest, qualify
 from audio_speed_slots import SpeedSlots, answer_ticket, request_ticket, verify_ticket_reply
 
 
@@ -80,6 +81,28 @@ class SpeedRenewalTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 checked(data)
 
+    def test_retained_win_execution_labels_main_and_per_slot_actions_for_historic_reference(self):
+        source = str(UUID(int=102))
+        run = str(UUID(int=103))
+        prior = SimpleNamespace(facts=dict(episode_id="11-06", transcript_revision="v1", segment_id="P023"))
+        a, b, c = (char * 64 for char in "abc")
+        actions = [f"{run}/11-06/v1/p023-split/{source}/r2/{slot['slot_id']}/generate_custom_voice/1"
+                   for slot in self.frozen["slots"]]
+        evidence = dict(registration_id=source, registration_revision=2, evidence_refs=[f"sha256:{a}", "package"],
+                        api_actions=actions, wav_sha256=[b, c],
+                        pace={"P023.wav": dict(sha256=a), "part1.wav": dict(sha256=b), "part2.wav": dict(sha256=c)})
+        result = executed_speed_manifest(evidence, run, prior, source, self.frozen, True)
+        self.assertEqual(result[0], a)
+        self.assertEqual([slot["job_id"] for slot in result[1]], actions)
+        self.assertEqual(result[2], [f"sha256:{a}", "package", f"sha256:{b}", f"sha256:{c}"])
+        self.assertEqual(executed_speed_manifest(evidence, run, prior, source, self.frozen, False)[:2], (None, None))
+        for false in [dict(evidence, api_actions=list(reversed(actions))), dict(evidence, registration_revision=3),
+                      dict(evidence, wav_sha256=[c, b]), dict(evidence, evidence_refs=[f"sha256:{c}"])]:
+            with self.subTest(false=false), self.assertRaises(ValueError):
+                executed_speed_manifest(false, run, prior, source, self.frozen, True)
+        with self.assertRaises(ValueError):
+            executed_speed_manifest(evidence, str(UUID(int=104)), prior, source, self.frozen, True)
+
     @staticmethod
     def window(run_id, *, expired=False):
         now = datetime.now(timezone.utc)
@@ -123,18 +146,20 @@ class SpeedRenewalTest(unittest.TestCase):
         ticket = {k: v for k, v in expected.items() if k not in ("run_id", "comment_id")}
         allows = []
         window = self.window(expected["run_id"])
-        def authorize(value):
+        def authorize(value, original):
             allows.append(value)
-            return window
+            self.assertEqual(original, ticket)
+            return {"window": window}
+        launcher = str(Path(__file__).resolve().with_name("fixture-run"))
         with patch("audio_speed_slots.subprocess.run", return_value=CompletedProcess(
             [], 0, stdout=json.dumps({"audio_speed_ticket": ticket})
         )) as command:
-            reply = answer_ticket(query, expected, authorize, "/managed/project/run")
+            reply = answer_ticket(query, expected, authorize, launcher)
             self.assertEqual(allows, [expected])
             self.assertEqual(verify_ticket_reply(query, reply), {**ticket, "window": window})
             with self.assertRaisesRegex(ValueError, "unexpected"):
-                answer_ticket(dict(query, issue_id="other"), expected, authorize, "/managed/project/run")
+                answer_ticket(dict(query, issue_id="other"), expected, authorize, launcher)
             command.assert_called_once()
-            self.assertEqual(command.call_args.args[0], ["/managed/project/run", "audio-speed-ticket", expected["registration_id"]])
+            self.assertEqual(command.call_args.args[0], [launcher, "audio-speed-ticket", expected["registration_id"]])
         with self.assertRaisesRegex(ValueError, "not bound"):
             verify_ticket_reply(request_ticket(expected), reply)

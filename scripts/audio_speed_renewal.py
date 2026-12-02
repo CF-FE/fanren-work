@@ -3,11 +3,12 @@
 from decimal import Decimal
 from fractions import Fraction
 import hashlib
+import json
 import re
 from uuid import UUID
 
 from decision_service.project_rules import Site, instant, stable_id
-from audio_rework import budget, scope
+from audio_rework import BUDGET, budget, scope
 
 
 SPEED_METHOD = "rms-184-10ms-trim-outer-silence"
@@ -105,6 +106,8 @@ def policy_receipt(thread, before):
     pin = thread.policy.get("audio_speed_renewal")
     if not pin:
         raise ValueError("standing audio speed renewal is not enabled")
+    if "pilot_source" in pin and pin["pilot_source"]["registration_id"] != thread.site.prior_registration_id:
+        raise ValueError("standing speed renewal is limited to the authorized pilot source registration")
     issue_id, comment_id = pin["issue_id"], pin["comment_id"]
     if any(str(UUID(value)) != value for value in (issue_id, comment_id)):
         raise ValueError("standing speed policy needs canonical native references")
@@ -126,6 +129,18 @@ def policy_receipt(thread, before):
     ref = f"multica:{thread.site.origin.instance_id}:{issue_id}:comment:{comment_id}"
     if digest != pin["sha256"] or ref != thread.site.facts["action_authorization_ref"]:
         raise ValueError("speed renewal refers to a different standing policy")
+    from audio_authorization import decode_stored
+    for update in rows:
+        if (update["issue_id"], update["author_id"], update["author_type"]) != (issue_id, record["author_id"], record["author_type"]) \
+                or update.get("deleted_at") or instant(update["created_at"]) < instant(record["created_at"]):
+            continue
+        document = thread.document(update)
+        if document and comment_id in document:
+            fields = decode_stored(document)
+            if (fields.get("kind"), fields.get("state")) == ("authorization", "revoked") and any(
+                fields.get(key) in (comment_id, ref) for key in ("authorization_comment_id", "approval_ref")
+            ):
+                raise ValueError("the standing audio speed authorization was revoked")
     return {"ref": ref, "actor_id": record["author_id"], "actor_type": record["author_type"],
             "created_at": record["created_at"], "sha256": digest}
 
@@ -148,6 +163,79 @@ def carried_standard(old_thread, source_registration_id, preparation):
             or pin["transcript_sha256"] != prior.facts["transcript_sha256"]):
         raise ValueError("the historical reference must match an unchanged original-role record from before this decision")
     return pin["standard"], old_thread.reference(row["id"])
+
+
+def executed_speed_manifest(execution, source_run, prior, source_id, standard, historical):
+    """Use the producer's explicit main/slot roles or the retained Win split receipt."""
+    artifact = execution.get("speed_artifact_sha256")
+    slots = execution.get("speed_slots")
+    refs = execution["evidence_refs"]
+    if artifact is not None or slots is not None or not historical:
+        return artifact, slots, refs
+    action_keys, raw_digests, pace = (
+        execution.get("api_actions"), execution.get("wav_sha256"), execution.get("pace")
+    )
+    slots = standard["slots"]
+    if (not isinstance(refs, list) or not isinstance(pace, dict)
+            or not isinstance(source_run, str) or not source_run
+            or not all(isinstance(items, list) and len(items) == len(slots) for items in (action_keys, raw_digests))
+            or execution.get("registration_id") != source_id
+            or type(execution.get("registration_revision")) is not int or execution["registration_revision"] < 1):
+        raise ValueError("the retained Win execution needs its original main asset and actual per-slot actions")
+    episode, revision = prior.facts["episode_id"], prior.facts["transcript_revision"]
+    main_filename = prior.facts["segment_id"] + ".wav"
+    main = pace.get(main_filename)
+    if not isinstance(main, dict) or not valid_hash(main.get("sha256")) or f'sha256:{main["sha256"]}' not in refs:
+        raise ValueError("the original execution did not label the joined main asset")
+    slot_results, all_refs = [], list(refs)
+    for index, (slot, action, digest) in enumerate(zip(slots, action_keys, raw_digests), start=1):
+        name = slot["slot_id"]
+        expected = "/".join((source_run, episode, revision, prior.facts["segment_id"].lower() + "-split", source_id,
+                             f'r{execution["registration_revision"]}', name, "generate_custom_voice", "1"))
+        part = pace.get(f"part{index}.wav")
+        if (action != expected or not valid_hash(digest) or not isinstance(part, dict) or
+                part.get("sha256") != digest):
+            raise ValueError("the retained Win execution must identify each actual slot, original action and wave")
+        slot_results.append({"slot_id": name, "job_id": action, "sha256": digest})
+        all_refs.append(f"sha256:{digest}")
+    return main["sha256"], slot_results, all_refs
+
+
+def checked_execution_scope(pilot, thread, preparation, source_id, execution_id, execution):
+    """Verify the older native receipt before restoring omitted scope for comparison."""
+    site = thread.site
+    expected = scope(site.facts)
+    if execution.get("audio_scope") == expected:
+        return execution
+    original_budget = budget(site.facts)
+    visible_scope = {key: value for key, value in expected.items() if key not in BUDGET}
+    proof = preparation.get("audio_authorization")
+    if (execution.get("audio_scope") != visible_scope or proof is None or proof["role"] == "speed_renewal"
+            or execution.get("registration_id") != source_id or "speed_standard" in expected
+            or execution.get("transcript_sha256") != original_budget["transcript_sha256"]
+            or original_budget["max_generation_per_segment"] != 1):
+        raise ValueError("the original execution does not match the frozen audio scope")
+    standard, _ = carried_standard(thread, source_id, preparation)
+    confirmed, prepared_at = thread.receipt(preparation["comment_id"], "prepare", pilot.policy["lead_id"])
+    if (confirmed.get("audio_scope") != expected or confirmed.get("execution_started") is not False
+            or (confirmed.get("producer_id"), confirmed.get("reviewer_id")) !=
+               (preparation["producer_id"], preparation["reviewer_id"])):
+        raise ValueError("the historical execution must match the original preparation and frozen roles")
+    _, adoption_at = thread.receipt(execution["adoption_comment_id"], "adoption", pilot.policy["lead_id"])
+    native = thread.comments[execution_id]
+    thread.check_audio_authorization(expected, adoption_at, valid_until=native["created_at"], frozen=proof)
+    with pilot.rules.transaction() as conn:
+        original_target = conn.execute("""SELECT receipt FROM fanren_outcome_outbox
+            WHERE id=? AND operation='target' AND receipt IS NOT NULL""", (source_id,)).fetchone()
+    if original_target is None:
+        raise ValueError("historical execution needs the original online target acknowledgement")
+    target = json.loads(original_target["receipt"])["target"]
+    if ((target["registration_id"], target["project_id"], target["registration_revision"]) !=
+            (source_id, site.project_id, execution.get("registration_revision"))
+            or not instant(prepared_at) <= instant(target["frozen_at"]) <= instant(adoption_at)):
+        raise ValueError("historical execution must match the target frozen before the actual adoption")
+    executed_speed_manifest(execution, native.get("source_task_id"), site, source_id, standard, True)
+    return {**execution, "audio_scope": expected}
 
 
 def authorization(pilot, thread, before, *, allow_newer_review=False):
@@ -186,6 +274,8 @@ def authorization(pilot, thread, before, *, allow_newer_review=False):
     execution_id, review_id = result["execution"]["event_id"], result["verification"]["event_id"]
     execution, _ = old_thread.receipt(execution_id, "execution", preparation["producer_id"])
     review, _ = old_thread.receipt(review_id, "verification", preparation["reviewer_id"])
+    execution = checked_execution_scope(pilot, old_thread, preparation,
+                                        site.prior_registration_id, execution_id, execution)
     if site.facts["defect_ref"] not in (old_thread.reference(execution_id), old_thread.reference(review_id)):
         raise ValueError("the renewal defect must reference this measured original execution or review")
     if (review["execution_comment_id"] != execution_id or review["artifact_version"] != prior.target_version
@@ -195,11 +285,20 @@ def authorization(pilot, thread, before, *, allow_newer_review=False):
             or result["verification"]["evidence_ref"] != old_thread.reference(review_id)
             or result["execution"]["evidence_ref"] != old_thread.reference(execution_id)):
         raise ValueError("the confirmed outcome does not match the original producer and reviewer records")
+    artifact, slots, refs = executed_speed_manifest(
+        execution, old_thread.comments[execution_id].get("source_task_id"), prior,
+        site.prior_registration_id, standard, reference_ref is not None,
+    )
     renewal = qualify(prior.success_criteria, result["outcome"], review["checks"]["target_defect"],
-                      review.get("speed_measurement"), execution["evidence_refs"], review["evidence_refs"],
-                      old_budget["segments"], frozen=standard,
-                      execution_slots=execution.get("speed_slots"),
-                      execution_artifact_sha256=execution.get("speed_artifact_sha256"))
+                      review.get("speed_measurement"), refs, review["evidence_refs"],
+                      old_budget["segments"], frozen=standard, execution_slots=slots,
+                      execution_artifact_sha256=artifact)
+    pin = thread.policy["audio_speed_renewal"]
+    if "pilot_source" in pin:
+        allowed = pin["pilot_source"]
+        actual = [renewal["slot_ids"][index] for index in renewal["indexes"]]
+        if allowed["artifact_sha256"] != renewal["artifact_sha256"] or allowed["slot_ids"] != actual:
+            raise ValueError("the original failure asset or authorized pilot slots differ")
     renewal["adjustments"] = adjustments_for(site.facts.get("speed_adjustments"),
                                               prior.facts.get("speed_adjustments"), renewal["indexes"])
     renewal["source_registration_id"] = site.prior_registration_id
