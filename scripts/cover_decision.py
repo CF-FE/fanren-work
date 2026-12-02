@@ -99,7 +99,14 @@ def main():
                         result = tool.register(business)
                         output = {**result["registration"], "direct_outcome": result["target_receipt"]}
                 elif args.command in ("record", "flush"):
-                    rc, output = original(args, value, capture=True)
+                    rc, raw_output = original(args, value, capture=True)
+                    try:
+                        output = json.loads(raw_output)
+                    except ValueError:
+                        output = None
+                    if not isinstance(output, dict):
+                        sys.stdout.write(raw_output)
+                        return rc
                     if rc == 0:
                         try:
                             output["direct_outcome"] = tool.recover_outcomes(args.registration_id)
@@ -143,7 +150,7 @@ def original(args, value, *, capture=False):
     result = subprocess.run(command, input=json.dumps(value, ensure_ascii=False), text=True,
                             check=False, stdout=subprocess.PIPE if capture else None)
     if capture:
-        return result.returncode, json.loads(result.stdout)
+        return result.returncode, result.stdout
     return result.returncode
 
 

@@ -259,9 +259,9 @@ class Pilot:
         delivered = self.flush(identifier)
         with self.rules.transaction() as conn:
             prep, selected, snapshot = self.state(conn, identifier)
-            existing = conn.execute("""SELECT operation, revision, body FROM fanren_outcome_outbox WHERE id=?""",
+            existing = conn.execute("""SELECT operation, revision, body, receipt FROM fanren_outcome_outbox WHERE id=?""",
                                     (identifier,)).fetchall()
-        if not any(row["operation"] == "target" for row in existing):
+        if not any(row["operation"] == "target" and row["receipt"] is not None for row in existing):
             return {"status": "target_pending", "delivery": delivered}
         thread = NativeThread(self.policy, Site.model_validate(snapshot))
         try:
@@ -294,7 +294,10 @@ class Pilot:
                 use = self.use(identifier, {"registration_revision": fields.get("registration_revision", 1),
                                             "effect_comment_id": cid})
                 delivered.extend(use["delivery"])
-        return {"status": "recorded" if seen or delivered else "awaiting_verification", "delivery": delivered}
+        observation_received = any(row["receipt"] is not None for row in observations) or any(
+            "observation" in receipt for receipt in delivered
+        )
+        return {"status": "recorded" if observation_received else "awaiting_verification", "delivery": delivered}
 
     def recall(self, raw, cursor=None):
         site, _ = self.prepare(raw)
