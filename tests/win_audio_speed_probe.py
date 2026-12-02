@@ -149,6 +149,8 @@ def isolated_supervision():
             assert command[-6:] == ['win', '_worker', issue, site['registration_id'], '7', site['slot_id']]
             assert env.get('FANREN_AUDIO_SPEED_NONCE') and env.get('FANREN_AUDIO_SPEED_BUDGET')
             claim = sup.slots.lookup_execution(site)
+            assert expect["instruct"] == claim["adjustment"] == "停连自然而短。"
+            assert expect["generation"] == unit["generation"] and expect["seed"] == unit["seed"]
             assert claim['action_key'] == original_key and claim['job_id'] is None
             seen.append(original_key)
             out = Path(expect['output'])
