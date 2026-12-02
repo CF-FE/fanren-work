@@ -3,11 +3,12 @@
 from decimal import Decimal
 from fractions import Fraction
 import hashlib
+import json
 import re
 from uuid import UUID
 
 from decision_service.project_rules import Site, instant, stable_id
-from audio_rework import budget, scope
+from audio_rework import BUDGET, budget, scope
 
 
 SPEED_METHOD = "rms-184-10ms-trim-outer-silence"
@@ -186,6 +187,43 @@ def executed_speed_manifest(execution, source_run, prior, source_id, standard, h
     return main["sha256"], slot_results, all_refs
 
 
+def checked_execution_scope(pilot, thread, preparation, source_id, execution_id, execution):
+    """Verify the older native receipt before restoring omitted scope for comparison."""
+    site = thread.site
+    expected = scope(site.facts)
+    if execution.get("audio_scope") == expected:
+        return execution
+    original_budget = budget(site.facts)
+    visible_scope = {key: value for key, value in expected.items() if key not in BUDGET}
+    proof = preparation.get("audio_authorization")
+    if (execution.get("audio_scope") != visible_scope or proof is None or proof["role"] == "speed_renewal"
+            or execution.get("registration_id") != source_id or "speed_standard" in expected
+            or execution.get("transcript_sha256") != original_budget["transcript_sha256"]
+            or original_budget["max_generation_per_segment"] != 1):
+        raise ValueError("the original execution does not match the frozen audio scope")
+    standard, _ = carried_standard(thread, source_id, preparation)
+    confirmed, prepared_at = thread.receipt(preparation["comment_id"], "prepare", pilot.policy["lead_id"])
+    if (confirmed.get("audio_scope") != expected or confirmed.get("execution_started") is not False
+            or (confirmed.get("producer_id"), confirmed.get("reviewer_id")) !=
+               (preparation["producer_id"], preparation["reviewer_id"])):
+        raise ValueError("the historical execution must match the original preparation and frozen roles")
+    _, adoption_at = thread.receipt(execution["adoption_comment_id"], "adoption", pilot.policy["lead_id"])
+    native = thread.comments[execution_id]
+    thread.check_audio_authorization(expected, adoption_at, valid_until=native["created_at"], frozen=proof)
+    with pilot.rules.transaction() as conn:
+        original_target = conn.execute("""SELECT receipt FROM fanren_outcome_outbox
+            WHERE id=? AND operation='target' AND receipt IS NOT NULL""", (source_id,)).fetchone()
+    if original_target is None:
+        raise ValueError("historical execution needs the original online target acknowledgement")
+    target = json.loads(original_target["receipt"])["target"]
+    if ((target["registration_id"], target["project_id"], target["registration_revision"]) !=
+            (source_id, site.project_id, execution.get("registration_revision"))
+            or not instant(prepared_at) <= instant(target["frozen_at"]) <= instant(adoption_at)):
+        raise ValueError("historical execution must match the target frozen before the actual adoption")
+    executed_speed_manifest(execution, native.get("source_task_id"), site, source_id, standard, True)
+    return {**execution, "audio_scope": expected}
+
+
 def authorization(pilot, thread, before, *, allow_newer_review=False):
     site = thread.site
     permit = policy_receipt(thread, before)
@@ -222,6 +260,8 @@ def authorization(pilot, thread, before, *, allow_newer_review=False):
     execution_id, review_id = result["execution"]["event_id"], result["verification"]["event_id"]
     execution, _ = old_thread.receipt(execution_id, "execution", preparation["producer_id"])
     review, _ = old_thread.receipt(review_id, "verification", preparation["reviewer_id"])
+    execution = checked_execution_scope(pilot, old_thread, preparation,
+                                        site.prior_registration_id, execution_id, execution)
     if site.facts["defect_ref"] not in (old_thread.reference(execution_id), old_thread.reference(review_id)):
         raise ValueError("the renewal defect must reference this measured original execution or review")
     if (review["execution_comment_id"] != execution_id or review["artifact_version"] != prior.target_version
