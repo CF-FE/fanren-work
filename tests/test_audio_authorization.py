@@ -511,7 +511,9 @@ class AudioAuthorizationTest(unittest.TestCase):
             self.policy["audio_speed_renewal"]["pilot_source"] = {**limited, "artifact_sha256": hashes[1]}
             with self.assertRaisesRegex(ValueError, "original failure asset"):
                 self.pilot.register(actual_prepare())
-            del self.policy["audio_speed_renewal"]["pilot_source"]
+            rule = self.policy["audio_speed_renewal"]
+            del rule["pilot_source"]
+            rule["execution_ticket_source"] = {**limited, "registration_id": uid(130)}
             first = self.pilot.register(actual_prepare())
             live_target.update(first["target_receipt"]["target"])
             proof = first["audio_authorization"]
@@ -531,6 +533,11 @@ class AudioAuthorizationTest(unittest.TestCase):
             self.pilot.check_audio_application(identifier, application)
             self.pilot.rules.record(identifier, application)
             self.pilot.rules.flush(self.pilot.client)
+            self.assertIsNone(self.pilot.speed_ticket(identifier))
+            for wrong in ({**limited, "slot_ids": ["slot-two"]}, {**limited, "artifact_sha256": hashes[1]}):
+                rule["execution_ticket_source"] = wrong
+                self.assertIsNone(self.pilot.speed_ticket(identifier))
+            rule["execution_ticket_source"] = limited
             ticket = self.pilot.speed_ticket(identifier)
             self.assertEqual((ticket["indexes"], ticket["adjustments"], ticket["scope"]["max_generation_per_segment"]),
                              ([0], {"0": "首句一气接续"}, 1))
