@@ -1,7 +1,45 @@
 """Durable one-time Windows claims for an already authenticated audio speed ticket."""
 
+import json
+from pathlib import Path
+import re
+import secrets
 import sqlite3
+import subprocess
 from uuid import UUID
+
+
+TICKET_COORDINATES = ("workspace_id", "project_id", "issue_id", "unit_id", "artifact_version", "registration_id")
+
+
+def request_ticket(expected):
+    """Called by the Win child of the existing strict-SSH authority bridge."""
+    return {**expected, "nonce": secrets.token_hex(32)}
+
+
+def answer_ticket(query, expected, authorize_original_run, launcher):
+    """Mac peer: bind the request to a live native Run, then read the live local ticket."""
+    nonce = query.get("nonce", "")
+    if not isinstance(nonce, str) or not re.fullmatch(r"[0-9a-f]{64}", nonce) or query != {**expected, "nonce": nonce}:
+        raise ValueError("unexpected speed ticket request on the supervised transport")
+    authorize_original_run(expected)
+    if not Path(launcher).is_absolute():
+        raise ValueError("use the installed trusted project launcher")
+    result = subprocess.run([launcher, "flush", "--registration-id", expected["registration_id"]],
+                            capture_output=True, encoding="utf-8", timeout=25, check=False)
+    if result.returncode:
+        raise ValueError("the project launcher could not read the original speed ticket")
+    ticket = json.loads(result.stdout).get("audio_speed_ticket")
+    return {"request": query, "ticket": verify_ticket_reply(query, {"request": query, "ticket": ticket})}
+
+
+def verify_ticket_reply(query, reply):
+    """Win peer: accept a reply on the same latched native authority exchange only."""
+    ticket = reply.get("ticket")
+    if (reply.get("request") != query or not ticket
+            or any(ticket.get(key) != query[key] for key in TICKET_COORDINATES)):
+        raise ValueError("speed ticket response is not bound to this request and frozen candidate")
+    return ticket
 
 
 class SpeedSlots:

@@ -3,11 +3,14 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+from subprocess import CompletedProcess
+import json
 from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from audio_speed_renewal import SPEED_METHOD, qualify
-from audio_speed_slots import SpeedSlots
+from audio_speed_slots import SpeedSlots, answer_ticket, request_ticket, verify_ticket_reply
 
 
 class SpeedRenewalTest(unittest.TestCase):
@@ -69,3 +72,22 @@ class SpeedRenewalTest(unittest.TestCase):
             self.assertEqual(SpeedSlots(state, lambda _: ticket).claim(registration, 0)["job_id"], "original-win-job")
             with self.assertRaisesRegex(ValueError, "does not match"):
                 runner.record_job(results[0], "second-win-job")
+
+    def test_win_ticket_is_read_through_current_original_mac_authority(self):
+        expected = {"registration_id": str(UUID(int=123)), "workspace_id": str(UUID(int=1)),
+                    "project_id": str(UUID(int=2)), "issue_id": str(UUID(int=3)), "unit_id": "11:P023",
+                    "artifact_version": "v3", "run_id": str(UUID(int=4)), "comment_id": str(UUID(int=5))}
+        query = request_ticket(expected)
+        ticket = {k: v for k, v in expected.items() if k not in ("run_id", "comment_id")}
+        allows = []
+        with patch("audio_speed_slots.subprocess.run", return_value=CompletedProcess(
+            [], 0, stdout=json.dumps({"audio_speed_ticket": ticket})
+        )) as command:
+            reply = answer_ticket(query, expected, allows.append, "/managed/project/run")
+            self.assertEqual(allows, [expected])
+            self.assertEqual(verify_ticket_reply(query, reply), ticket)
+            with self.assertRaisesRegex(ValueError, "unexpected"):
+                answer_ticket(dict(query, issue_id="other"), expected, allows.append, "/managed/project/run")
+            command.assert_called_once()
+        with self.assertRaisesRegex(ValueError, "not bound"):
+            verify_ticket_reply(request_ticket(expected), reply)

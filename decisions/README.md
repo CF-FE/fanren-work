@@ -73,7 +73,7 @@ python -m decision_service.project_rules --config "$RUN_BINDING" --checkpoint "$
 
 - 原具名审核员在常规 `verification` 回件添 `speed_measurement`。方法为 `rms-184-10ms-trim-outer-silence`，先以 10ms、RMS 184 判首尾并保留内部停连。记录冻结标准 `minimum_ratio_bps` 和独立复算 `actual_ratio_bps`（90% 填 9000），成品 `artifact_sha256`，以及逐原段有序 `segments`（每段含 `sha256`、`actual_ratio_bps`）。执行回件证据应含本版成品与每段 WAV 摘要，独立回件也须列本版成品摘要。冻结目标使用明确的「整轮字速至少参考值90%」或等价固定句式。结果已确认且语速这一冻结必验项失败时才可续额。
 - 负责人照常 `register --require-outcome`，同原工作单元、新产物版和新问题键，`prior_registration_id` 指向失败版，`action_authorization_ref` 指向上述原生规则。沿用台本文字、摘要、声线、分段、原目标和节点，加 `speed_adjustments`（用从 0 开始的原段索引作键，每个确需改的段写本轮新调整）。原生 prepare 应保留同一 `audio_scope`。相同失败 WAV、不同观察或转达仍只得同一份额度；如原失败版已有后继（含 P023 首轮的既有二轮），续办该后继。
-- 目标收到后沿普通 `record` 记原采用。生产宿主的普通 `flush --registration-id` 可读确认后的 `audio_speed_ticket`，含允许生成的段索引、各一次、应复用的 WAV 摘要及具体调整。Win 现有受监督入口用经授权调用方拿到的 Mac 原号读回调用 `audio_speed_slots.SpeedSlots`。生成只在原 GPU 排程和实时准入通过、槽返回 `claimed` 时发起。槽若返回 `existing`（含 Job ID 暂空），查原生 Job，禁止重发。原 Win 账用一个持久 SQLite 文件，调用方不可传入自行编写的票据。
+- 目标收到后沿普通 `record` 记原采用。生产宿主的普通 `flush --registration-id` 可读确认后的 `audio_speed_ticket`，含允许生成的段索引、各一次、应复用的 WAV 摘要及具体调整。原 Win 受监督 SSH 入口在现有随机挑战和原生当前 Run 鉴权中调用 `audio_speed_slots` 的 `request_ticket / answer_ticket / verify_ticket_reply`，Mac 通过实际项目入口取原号，不转发凭据。Win 的 `SpeedSlots` 从该已验证回应认领；仅在原 GPU 排程和实时准入通过且槽返回 `claimed` 时生成。槽若返回 `existing`（含 Job ID 暂空），查原生 Job，禁止重发。原 Win 账用一个持久 SQLite 文件，拒绝调用方自行编写的票据。
 - 只有真实新成品仍未达同一冻结目标、取得新的独立核证，才评估下一轮。达到目标、证据不足、其他质量失败或原 Job 未知时停在原责任链。续额不等于采用候选、接缝通过或整集验收。
 
 ### 日常入口
