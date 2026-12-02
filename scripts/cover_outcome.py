@@ -328,7 +328,8 @@ class Pilot:
 
     def speed_ticket(self, identifier):
         identifier = uuid(identifier)
-        if not self.policy.get("audio_speed_renewal"):
+        policy = self.policy.get("audio_speed_renewal")
+        if not policy:
             return None
         with self.rules.transaction() as conn:
             row = conn.execute("SELECT prepare, snapshot FROM fanren_outcome_units WHERE id=?", (identifier,)).fetchone()
@@ -338,6 +339,14 @@ class Pilot:
         proof = preparation.get("audio_authorization")
         if not proof or proof["role"] != "speed_renewal" or target is None:
             return None
+        renewal = proof["renewal"]
+        if "execution_ticket_source" in policy:
+            selected = policy["execution_ticket_source"]
+            authorized = [renewal["slot_ids"][index] for index in renewal["indexes"]]
+            if (not isinstance(selected, dict)
+                    or (selected.get("registration_id"), selected.get("artifact_sha256"), selected.get("slot_ids")) != (
+                        renewal["source_registration_id"], renewal["artifact_sha256"], authorized)):
+                return None
         applied = self.confirmed_registration(identifier)
         application = applied["application"]
         if not application or application["effective_candidate_id"] != "retake-segment" or applied["first_effective_action"]:
@@ -354,7 +363,7 @@ class Pilot:
                 "workspace_id": site.workspace_id, "project_id": site.project_id, "issue_id": site.task_id,
                 "thread_id": site.origin.parent_comment_id, "producer_id": preparation["producer_id"],
                 "unit_id": site.unit_id, "artifact_version": site.target_version, "grant_id": proof["authority_key"],
-                "scope": audio_scope(site.facts), **proof["renewal"]}
+                "scope": audio_scope(site.facts), **renewal}
 
     def recover_outcomes(self, identifier=None):
         if identifier is None:

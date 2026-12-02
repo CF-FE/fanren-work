@@ -47,6 +47,26 @@ class SpeedRenewalTest(unittest.TestCase):
         self.assertEqual(result["artifact_sha256"], "a" * 64)
         self.assertEqual(result["reuse"], {"1": "c" * 64})
 
+    def test_frozen_method_and_single_slot_raw_artifact(self):
+        digest = "a" * 64
+        slot = dict(slot_id="T006_000_029", pronounced_han_characters=1)
+        executed = [dict(slot_id=slot["slot_id"], sha256=digest, job_id="original-006")]
+        refs = [f"sha256:{digest}"]
+        for method in ("rms-dbfs-minus40-10ms-trim-outer-silence", "dbfs-minus45-trim-outer-silence"):
+            frozen = dict(self.frozen, method=method, slots=[slot])
+            measurement = dict(self.measurement(), method=method, pronounced_han_characters=1,
+                               effective_frames=48000, segments=[
+                                   dict(slot, sha256=digest, effective_frames=48000, sample_rate_hz=24000)])
+            with self.subTest(method=method):
+                def check(review):
+                    return qualify("字速不低于参考值90%", "not_met", "fail", review, refs, refs, ["原句。"],
+                                   frozen=frozen, execution_slots=executed, execution_artifact_sha256=digest)
+                self.assertEqual(check(measurement)["slot_ids"], [slot["slot_id"]])
+                with self.assertRaisesRegex(ValueError, "frozen threshold and measurement method"):
+                    check(dict(measurement, method=SPEED_METHOD))
+                with self.assertRaisesRegex(ValueError, "same measured time"):
+                    check(dict(measurement, effective_frames=47000))
+
     def test_failure_must_be_direct_defect_with_frozen_speed_and_matching_asset(self):
         good = self.measurement()
         good_refs = ["sha256:" + ch * 64 for ch in "abc"]
