@@ -79,7 +79,7 @@ roadmap是当前授权范围内整部演义的核心创作基线。单集开始�
 - 要语调/表演台本：读[可演绎语调](references/06-prosody-and-performance.md)；文字设计与实际听审分开，不把候选情绪当真人声学事实
 - 要后期增强／复现已选B：读[可配置后期与天渊城B方案](references/19-postprocessing-and-tianyuan-b.md)，先核作品适配、非B母版及hash，防止重复套用；当前天渊城已选selected_light_b_v1，其他作品不自动继承
 - 要比对/迭代：读[证据案例](references/07-evidence-cases.md)、[复核](references/08-review-and-iteration.md)、[失败修复](references/10-failures-and-repairs.md)
-- 要绘制、重制或复核封面：凡人项目读[专用封面流程与验收表](references/15-series-cover-consistency.md)，匹配冻结稿、获准人物参考和[魔金山脉权威样板库](../../assets/covers/)。其他作品依各自适配档案核对视觉基准及交付规格。
+- 要绘制、重制或复核封面：凡人项目读[单集封面制作流程与验收规范](references/15-series-cover-consistency.md)，按冻结稿、获准人物依据及本集实际选用的[封面参照](references/fanren-cover-references.md)制作。其他作品依各自适配档案核对视觉基准及交付规格。
 - 更新此skill：读[来源地图](references/11-source-map.md)与[迭代规则](references/12-maintenance.md)，沿用版本记录，不改写冻结研究历史
 
 ## 执行主线
@@ -104,7 +104,7 @@ roadmap是当前授权范围内整部演义的核心创作基线。单集开始�
 4. 文本定稿后配音。先按[完整话轮与标注协议第14节](references/06-prosody-and-performance.md)逐段审明完整发言与旁白插入，跨句跨段保持归属，再在角色范围内切合成块；角色标签只派生展示，绝不朗读。纯口播与表演稿逐字同版，保存来源、修订及校验值；交付配音后的正文改动必须显式通知制作端，不能只改字幕掩盖音轨问题
 5. 人物先行，再定声音：核原著身份、外貌、关系与用户创作方向，主角优先、同场区分、别名同声；见[角色配音设计规范第13节](references/06-prosody-and-performance.md)。声音服务句意。仅旁白需要柔和平稳、清楚自然；角色保持各自固定声音身份，按每句意图、情绪和情境演绎重音、节奏与语调，不继承旁白低稳限制。一句内连贯，句号句间稍停，逗号与字幕换行不等于切句。声音身份按作品命名空间独立登记，同名人物不串用，具体引擎／声线仅由当前作品获准配置决定，详见[通用流程](references/16-general-workflow-and-preflight.md)；“请、走、出发、上舟、进攻”等行动短句按[语调规范第12节](references/06-prosody-and-performance.md)先判意图，再定重音、节奏与收尾
 6. 以实际音频生成并核对字幕。文本复核、自动检查、实际听审分别报告；完成哪些就说明哪些，不把ASR一致说成听感通过。完整放行顺序见[复核流程第10节](references/08-review-and-iteration.md)。获准音频后期按[19号参考](references/19-postprocessing-and-tianyuan-b.md)单独绑定输入、配方、脚本及输出；B增强会改变PCM内容，但须保持样本数、时间轴与SRT，随后封面嵌入只改元数据
-7. 系列封面一致性：同一系列先锁定视觉样板、识别层级和交付规格，再以实际剧情定焦点、角色、姿态与构图。依该作品适配档案核原图、缩略图和系列一致性。凡人项目使用[专用封面流程与验收表](references/15-series-cover-consistency.md)，并排对照[魔金山脉权威样板库](../../assets/covers/)；篇章补充与反例见[凡人项目参考](references/fanren-cover-references.md)。
+7. 系列封面一致性。先以冻结剧情定场景、焦点和应读清的关系，再登记系列固定项、本集变化项和实际参照。依该作品适配档案核原图及缩略图。凡人项目使用[单集封面制作流程与验收规范](references/15-series-cover-consistency.md)，按需要选取[凡人项目参考](references/fanren-cover-references.md)中的成图或案例。
 
 8. 交付按已确认配置执行：Library保存保留文件身份和版本；用户授权的本地位置另作复制与验收，不自动扩展分享。MP3是否内嵌封面是可配置要求，当前天渊城任务已要求逐集内嵌；只改封面元数据时保留音频内容、避免重新编码，核音频载荷与实际播放器显示，不保证Finder缩略图。公开发布另核原作、配音／素材权利、平台要求与用户发布授权
 
