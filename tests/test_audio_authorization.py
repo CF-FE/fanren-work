@@ -10,7 +10,7 @@ import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from audio_authorization import digest
+from audio_authorization import decode_stored, digest
 from audio_rework import scope
 from cover_outcome import AUDIO_SCENE, NativeThread, Pilot
 from decision_service.project_rules import RuleSet, Site
@@ -220,6 +220,43 @@ class AudioAuthorizationTest(unittest.TestCase):
             reserved = conn.execute("SELECT origin_ref, registration_id FROM fanren_audio_authorization_uses").fetchall()
         self.assertEqual([tuple(item) for item in reserved],
                          [(ref(ORIGINAL), first["target_receipt"]["target"]["registration_id"])])
+
+    def test_same_stored_markdown_format_works_for_new_relay_comments(self):
+        self.pin_native_approval()
+        self.policy.pop("audio_imported_relays")
+        self.rows[COPY]["content"] = self.rows[COPY]["content"].replace(
+            f"{ORIGINAL}。", f"{ORIGINAL}。仅补录本轮已批准的许可。"
+        )
+        previous = snapshot()
+        previous.update(question_key="closed previous round", target_version="v1")
+        self.snap["prior_registration_id"] = self.pilot.rules.register(previous)["registration_id"]
+        first = self.pilot.register(self.prepare())
+        self.assertEqual(first["audio_authorization"]["origin"]["ref"], ref(ORIGINAL))
+        before = list(self.requests)
+        for index, (actor, kind) in enumerate(((G8, "member"), (LEAD, "agent"), (MIKA, "agent"))):
+            with self.subTest(actor=actor):
+                new_id = uid(80 + index)
+                self.rows[new_id] = row(new_id, actor, dict(GRANT, approval_ref=ref(ORIGINAL)), kind=kind, when=LATER)
+                self.rows[new_id]["content"] = (
+                    self.rows[new_id]["content"].replace('"approval_ref"', r'"approval\_ref"')
+                    .replace(": [\n", ": \\[\n").replace("  ],", "  \\],")
+                )
+                self.snap["question_key"] = f"second use through {actor}"
+                self.snap["facts"]["action_authorization_ref"] = ref(new_id)
+                _, prepared = self.pilot.prepare(self.prepare())
+                proof = prepared["audio_authorization"]
+                self.assertEqual((proof["origin"]["ref"], proof["poster"]["ref"]), (ref(ORIGINAL), ref(new_id)))
+                with self.assertRaisesRegex(ValueError, "already belongs"):
+                    self.pilot.register(self.prepare())
+        self.assertEqual(self.requests, before)
+
+    def test_rendered_json_preserves_valid_strings_and_rejects_ambiguous_shapes(self):
+        valid = {"note": r"an underscore \_ is part of this string"}
+        self.assertEqual(decode_stored(json.dumps(valid)), valid)
+        with self.assertRaisesRegex(ValueError, "duplicate field"):
+            decode_stored('{\n  "approval\\_ref": "x",\n  "approval_ref": "y"\n}')
+        with self.assertRaises(ValueError):
+            decode_stored(r'{"voice_reference":"C053\qRyan"}')
 
     def test_native_prose_requires_unchanged_original_verified_mapping_and_strict_relay(self):
         def no_mapping():

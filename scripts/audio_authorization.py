@@ -33,13 +33,40 @@ def decode(document):
 
 
 def stored_ui_json(document):
-    """Only for the exact host-pinned G8 comment; undo its known Markdown escapes."""
+    """Undo the known line-level Markdown escapes applied by Multica."""
     document = re.sub(r'(?m)^([ \t]*")([a-z][a-z0-9]*(?:\\_[a-z][a-z0-9]*)+)("[ \t]*:)',
                       lambda m: m[1] + m[2].replace(r"\_", "_") + m[3], document)
     document = re.sub(r'(?m)^(\s*"(?:segments|instructions)"\s*:\s*)\\\[([ \t]*)$', r'\1[\2', document)
     document = re.sub(r'(?m)^([ \t]*)\\\]([ \t]*,?[ \t]*)$', r'\1]\2', document)
     return re.sub(r'(?m)^(\s*"authorization_source"\s*:\s*"[^"\\\r\n]*Sentinel)\\_([0-9a-f]{32}[^"\\\r\n]*"[ \t]*,?[ \t]*)$',
                   r'\1_\2', document)
+
+
+def decode_stored(document):
+    try:
+        return decode(document)
+    except json.JSONDecodeError:
+        normalized = stored_ui_json(document)
+        if normalized == document:
+            raise
+        return decode(normalized)
+
+
+def relay_source_reference(thread, claim, *, g8):
+    if "approval_ref" in claim:
+        return claim["approval_ref"]
+    text = claim.get("authorization_source")
+    if g8 and isinstance(text, str):
+        # Older G8 replies put a native source pointer in this exact line.
+        # The resulting pointer still needs the full native approval check.
+        match = re.fullmatch(
+            r"G8 原消息 Sentinel_[0-9a-f]{32}；原卡转达评论 "
+            r"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})。仅补录本轮已批准的许可。",
+            text,
+        )
+        if match:
+            return thread.reference(match[1])
+    return ""
 
 
 def event(thread, row):
@@ -89,8 +116,7 @@ def verify(thread, scope, policy, before, valid_until=None, *, frozen=None, lega
         if imported is not None:
             if imported["poster_sha256"] != poster["sha256"]:
                 raise ValueError("imported UI authorization bytes do not match the host pin")
-            document = stored_ui_json(document)
-        claim = decode(document)
+        claim = decode_stored(document)
         if role == "direct":
             if "approval_ref" in claim:
                 raise ValueError("a relayed source must use a bound relay account")
@@ -102,7 +128,7 @@ def verify(thread, scope, policy, before, valid_until=None, *, frozen=None, lega
             if "approval_ref" in claim and claim["approval_ref"] != source_ref:
                 raise ValueError("imported G8 relay declares a conflicting original approval reference")
         else:
-            source_ref = claim.get("approval_ref", "")
+            source_ref = relay_source_reference(thread, claim, g8=role == "g8")
         if role != "direct":
             if not isinstance(source_ref, str):
                 raise ValueError("relay must name the original audio approval reference")
@@ -129,7 +155,11 @@ def verify(thread, scope, policy, before, valid_until=None, *, frozen=None, lega
                 or other.get("deleted_at") or instant(other["created_at"]) < instant(origin["created_at"])
                 or (valid_until is not None and instant(other["created_at"]) > instant(valid_until))):
             continue
-        update = thread.fields(other) or {}
+        if legacy:
+            update = thread.fields(other) or {}
+        else:
+            document = thread.document(other)
+            update = decode_stored(document) if document else {}
         if (update.get("kind"), update.get("state")) == ("authorization", "revoked") and any(
             revokes(thread, policy, update.get(field), references, origin["ref"])
             for field in ("authorization_comment_id", "approval_ref")
@@ -166,7 +196,7 @@ def checked_native(thread, source_ref, authorizers, expected, before, pin):
             raise ValueError("original native approval author, time or bytes differ from the host pin")
         match_original(pin["grant"], expected)
         return {**proof, "format": "host_verified_native_prose"}
-    original = decode(document)
+    original = decode_stored(document)
     if "approval_ref" in original:
         raise ValueError("the cited native original must not itself be a relay")
     match_original(original, expected)
@@ -188,7 +218,11 @@ def revokes(thread, policy, ref, references, origin):
     if imported and imported["poster_sha256"] == digest(sibling["content"]):
         return imported["approval_ref"] == origin
     try:
-        return (thread.fields(sibling) or {}).get("approval_ref") == origin
+        document = thread.document(sibling)
+        if not document:
+            return False
+        g8 = sibling["author_type"] in NATIVE_MEMBER and sibling["author_id"] == policy.get("audio_g8_member_id")
+        return relay_source_reference(thread, decode_stored(document), g8=g8) == origin
     except ValueError:
         return False
 
