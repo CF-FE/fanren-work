@@ -651,10 +651,14 @@ class Pilot:
             checked = self.rules.inspect(verification_id_ref)["frozen"]
             if checked["scene"] != site.scene:
                 raise ValueError("the verification registration belongs to a different scene")
-            executed, verification = checked_audio_receipts(
+            executed, checked_verification = checked_audio_receipts(
                 self, thread, prep, identifier, execution_id, execution, verification,
             )
-            verify_audio(site.facts, checked["facts"], executed, verification)
+            if checked_verification is not verification and (
+                    not verified["first_effective_action"]
+                    or verified["first_effective_action"] != applied["first_effective_action"]):
+                raise ValueError("the signed historical revision must contain the same actual execution")
+            verify_audio(site.facts, checked["facts"], executed, checked_verification)
         application = applied["application"]
         action = applied["first_effective_action"]
         adoption_ref, execution_ref = thread.reference(adoption_id), thread.reference(execution_id)
