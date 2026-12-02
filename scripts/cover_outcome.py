@@ -2,13 +2,15 @@
 
 import json
 import os
+import sqlite3
 import subprocess
+from contextlib import closing, contextmanager
 from pathlib import Path
 from uuid import UUID
 
 import httpx
 
-from decision_service.project_rules import ProjectRules, Site, instant, stable_id
+from decision_service.project_rules import Configuration, ProjectRules, Site, instant, stable_id
 from decision_service.storage import canonical
 from audio_rework import SCENE as AUDIO_SCENE, scope as audio_scope, verify as verify_audio
 from audio_authorization import verify as verify_authorization
@@ -157,12 +159,27 @@ class NativeThread:
         return proof
 
 
+class ReadOnlyProjectRules(ProjectRules):
+    def __init__(self, config, checkpoint):
+        self.config = Configuration.model_validate(config)
+        self.checkpoint = Path(checkpoint)
+
+    @contextmanager
+    def transaction(self):
+        with closing(sqlite3.connect(self.checkpoint.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute("BEGIN")
+            yield conn
+
+
 class Pilot:
-    def __init__(self, config, checkpoint, policy, client):
-        self.rules = ProjectRules(config, checkpoint)
+    def __init__(self, config, checkpoint, policy, client, *, read_only=False):
+        self.rules = (ReadOnlyProjectRules if read_only else ProjectRules)(config, checkpoint)
         self.policy = policy
         self.client = client
         self.root = f"/v2/projects/{uuid(policy['project_id'])}"
+        if read_only:
+            return
         with self.rules.transaction() as conn:
             conn.execute("""CREATE TABLE IF NOT EXISTS fanren_outcome_units (
                 id TEXT PRIMARY KEY, prepare TEXT NOT NULL, selected TEXT, snapshot TEXT NOT NULL
@@ -308,6 +325,9 @@ class Pilot:
             thread.check_audio_authorization(audio_scope(site.facts), occurred, frozen=proof)
 
     def speed_ticket(self, identifier):
+        identifier = uuid(identifier)
+        if not self.policy.get("audio_speed_renewal"):
+            return None
         with self.rules.transaction() as conn:
             row = conn.execute("SELECT prepare, snapshot FROM fanren_outcome_units WHERE id=?", (identifier,)).fetchone()
             target = conn.execute("""SELECT receipt FROM fanren_outcome_outbox
@@ -446,7 +466,7 @@ class Pilot:
             saved.append(result)
         return saved
 
-    def reserve_audio_authorization(self, conn, identifier, origin_ref):
+    def check_audio_authorization_available(self, conn, origin_ref):
         used = conn.execute("SELECT 1 FROM fanren_audio_authorization_uses WHERE origin_ref=?", (origin_ref,)).fetchone()
         historical = conn.execute("""SELECT 1 FROM fanren_outcome_units
             WHERE json_extract(prepare, '$.audio_authorization') IS NULL
@@ -454,7 +474,24 @@ class Pilot:
               AND json_extract(snapshot, '$.facts.action_authorization_ref')=?""", (AUDIO_SCENE, origin_ref)).fetchone()
         if used or historical:
             raise ValueError("the original audio approval already belongs to a frozen registration; recover that registration")
-        conn.execute("INSERT INTO fanren_audio_authorization_uses VALUES (?,?)", (origin_ref, identifier))
+
+    def reserve_audio_proof(self, conn, identifier, proof):
+        origin = proof["origin"]
+        key = proof.get("authority_key", origin["ref"])
+        refs = {key}
+        if attestation := origin.get("attestation"):
+            refs.add(attestation["ref"])
+        elif not proof.get("authority_key"):
+            origin_comment = origin["ref"].rpartition(":comment:")[2]
+            for private in self.policy.get("audio_external_approvals", {}).values():
+                pinned = private["attestation"]
+                if (pinned["comment_id"], pinned["sha256"], private["original"]["actor_id"]) == (
+                    origin_comment, origin["sha256"], origin["actor_id"]
+                ):
+                    refs.add(private["original"]["ref"])
+        for ref in sorted(refs):
+            self.check_audio_authorization_available(conn, ref)
+        conn.execute("INSERT INTO fanren_audio_authorization_uses VALUES (?,?)", (key, identifier))
 
     def register(self, raw):
         site, preparation = self.prepare(raw)
@@ -465,6 +502,8 @@ class Pilot:
             refs = [proof["poster"]["ref"], proof["origin"]["ref"]]
             if attestation := proof["origin"].get("attestation"):
                 refs.append(attestation["ref"])
+            if historic := proof.get("renewal", {}).get("historical_standard_ref"):
+                refs.append(historic)
             staged["evidence_refs"] = list(dict.fromkeys([*staged["evidence_refs"], *refs]))
         selected = raw.get("source_reference")
         with self.rules.transaction() as conn:
@@ -513,8 +552,7 @@ class Pilot:
                 conn.execute("INSERT INTO fanren_outcome_units VALUES (?,?,?,?)",
                              (identifier, canonical(preparation), canonical(selected), canonical(staged)))
                 if authorization := preparation.get("audio_authorization"):
-                    self.reserve_audio_authorization(conn, identifier,
-                                                     authorization.get("authority_key", authorization["origin"]["ref"]))
+                    self.reserve_audio_proof(conn, identifier, authorization)
             saved_snapshot = staged
         result = self.rules.register(saved_snapshot)
         if result["route"] != "v2":
@@ -582,8 +620,10 @@ class Pilot:
         if site.scene == AUDIO_SCENE:
             proof = prep.get("audio_authorization")
             if proof and proof["role"] == "speed_renewal":
-                if speed_policy_receipt(thread, adoption_at) != proof["poster"]:
-                    raise ValueError("the executed renewal must preserve the original policy authorization")
+                # A later stop prevents new tickets. Preserve feedback for an
+                # already adopted and executed action under its frozen permit.
+                if site.facts["action_authorization_ref"] != proof["poster"]["ref"]:
+                    raise ValueError("the executed renewal differs from its frozen policy authorization")
             else:
                 thread.check_audio_authorization(audio_scope(site.facts), adoption_at, valid_until=execution_at,
                                                  frozen=proof, legacy=proof is None)

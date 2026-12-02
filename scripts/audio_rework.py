@@ -41,6 +41,8 @@ def scope(facts):
         item.update(budget(facts))
     if "speed_adjustments" in facts:
         item["speed_adjustments"] = facts["speed_adjustments"]
+    if "speed_standard" in facts:
+        item["speed_standard"] = facts["speed_standard"]
     return item
 
 

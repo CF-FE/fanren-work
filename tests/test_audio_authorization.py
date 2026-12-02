@@ -186,6 +186,59 @@ class AudioAuthorizationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "host pin"):
             self.pilot.prepare(self.prepare())
 
+    def test_native_and_private_aliases_share_the_same_budget_in_either_order(self):
+        sentinel = "Sentinel_" + "b" * 32
+        self.rows[ORIGINAL] = row(ORIGINAL, OWNER, dict(GRANT, instructions=[sentinel]), kind="member")
+        self.relay(approval_ref=sentinel)
+        self.policy["audio_external_approvals"] = {sentinel: dict(
+            original=dict(ref=sentinel, actor_id=OWNER, actor_type="member", session_ref="fixture-session",
+                          created_at=AT, raw_text="仅两片各一次"), grant=GRANT,
+            attestation=dict(comment_id=ORIGINAL, sha256=digest(self.rows[ORIGINAL]["content"])))}
+        for first, second in ((ORIGINAL, COPY), (COPY, ORIGINAL)):
+            with self.subTest(first=first):
+                pilot = Pilot(self.pilot.rules.config.model_dump(),
+                              self.pilot.rules.checkpoint.with_name(f"{first}.sqlite"), self.policy, self.pilot.client)
+                previous = snapshot()
+                previous.update(question_key="closed previous round", target_version="v1")
+                self.snap["prior_registration_id"] = pilot.rules.register(previous)["registration_id"]
+                self.snap["question_key"] = "first via " + first
+                self.snap["facts"]["action_authorization_ref"] = ref(first)
+                receipt = pilot.register(self.prepare())
+                self.assertEqual(pilot.register(self.prepare()), receipt)
+                before = len(self.requests)
+                self.snap["question_key"] = "retry under a different origin"
+                self.snap["facts"]["action_authorization_ref"] = ref(second)
+                with self.assertRaisesRegex(ValueError, "already belongs"):
+                    pilot.register(self.prepare())
+                self.assertEqual(len(self.requests), before)
+                with pilot.rules.transaction() as conn:
+                    self.assertEqual(conn.execute("SELECT count(*) FROM fanren_audio_authorization_uses").fetchone()[0], 1)
+
+    def test_historical_rate_uses_unchanged_preexisting_original_role_record(self):
+        from audio_speed_renewal import carried_standard, SPEED_UNIT
+
+        prior_id, comment = uid(130), uid(131)
+        self.rows[comment] = row(comment, REVIEW, {})
+        self.rows[comment]["content"] = "原验收标准：47个发音字 / 10.95秒，90%。"
+        standard = dict(reference_id=ref(comment), reference_characters=47, reference_sample_rate_hz=24000,
+                        reference_effective_frames=262800, measurement_unit=SPEED_UNIT, minimum_ratio_bps=9000)
+        self.policy["audio_prior_speed_standards"] = {prior_id: dict(
+            comment_id=comment, sha256=digest(self.rows[comment]["content"]), standard=standard,
+            transcript_sha256=self.snap["facts"]["transcript_sha256"])}
+        frozen = Site.model_validate(self.snap)
+        preparation = dict(producer_id=LEAD, reviewer_id=REVIEW)
+        thread = NativeThread(self.policy, frozen)
+        self.assertEqual(carried_standard(thread, prior_id, preparation), (standard, ref(comment)))
+        self.assertNotIn("speed_standard", thread.site.facts)
+        with self.assertRaisesRegex(ValueError, "no structured or historically verified"):
+            carried_standard(thread, uid(132), preparation)
+        self.rows[comment]["updated_at"] = LATER
+        with self.assertRaisesRegex(ValueError, "unchanged original-role"):
+            carried_standard(thread, prior_id, preparation)
+        self.rows[comment].update(created_at=AFTER, updated_at=AFTER)
+        with self.assertRaisesRegex(ValueError, "before this decision"):
+            carried_standard(thread, prior_id, preparation)
+
     def pin_native_approval(self):
         self.rows[ORIGINAL]["content"] = "批准同一话轮两片各一次，沿用原词原声线。"
         self.policy["audio_native_approvals"] = {ref(ORIGINAL): dict(
@@ -340,11 +393,16 @@ class AudioAuthorizationTest(unittest.TestCase):
             thread.check_audio_authorization(scope(site.facts), LATER, valid_until=AFTER, frozen=prep["audio_authorization"])
 
     def test_normal_registration_renews_only_verified_speed_failure_and_deduplicates(self):
-        from audio_speed_renewal import SPEED_METHOD
+        from audio_speed_renewal import SPEED_METHOD, SPEED_UNIT
 
         execution_id, review_id, policy_id = [uid(i) for i in (120, 121, 122)]
         prior = snapshot()
         prior.update(question_key="prior check", success_criteria="整轮字速至少参考值90%")
+        common = dict(reference_id="frozen-r1", reference_characters=1, reference_effective_frames=24000,
+                      reference_sample_rate_hz=24000, measurement_unit=SPEED_UNIT, minimum_ratio_bps=9000)
+        slots = [dict(slot_id="slot-one", pronounced_han_characters=1),
+                 dict(slot_id="slot-two", pronounced_han_characters=1)]
+        prior["facts"]["speed_standard"] = dict(common, slots=slots)
         prior_id = self.pilot.rules.register(prior)["registration_id"]
         with self.pilot.rules.transaction() as conn:
             conn.execute("INSERT INTO fanren_outcome_units VALUES (?,?,?,?)",
@@ -357,11 +415,13 @@ class AudioAuthorizationTest(unittest.TestCase):
         hashes = [ch * 64 for ch in "abc"]
         refs = ["sha256:" + item for item in hashes]
         fields = dict(artifact_version="v2", unit_id=prior["unit_id"], audio_scope=scope(prior["facts"]))
-        self.rows[execution_id] = row(execution_id, LEAD, dict(fields, kind="execution", evidence_refs=refs))
-        measurement = dict(method=SPEED_METHOD, artifact_sha256=hashes[0], minimum_ratio_bps=9000,
-                           actual_ratio_bps=8000, segments=[
-                               dict(sha256=hashes[1], actual_ratio_bps=8000),
-                               dict(sha256=hashes[2], actual_ratio_bps=9000)])
+        self.rows[execution_id] = row(execution_id, LEAD, dict(fields, kind="execution", evidence_refs=refs, speed_artifact_sha256=hashes[0],
+            speed_slots=[dict(slot_id="slot-one", sha256=hashes[1], job_id="old-a"),
+                         dict(slot_id="slot-two", sha256=hashes[2], reused_from="native:old-b")]))
+        measurement = dict(common, method=SPEED_METHOD, artifact_sha256=hashes[0],
+                           pronounced_han_characters=2, sample_rate_hz=24000, effective_frames=60000, segments=[
+                               dict(slots[0], sha256=hashes[1], sample_rate_hz=24000, effective_frames=30000),
+                               dict(slots[1], sha256=hashes[2], sample_rate_hz=24000, effective_frames=24000)])
         self.rows[review_id] = row(review_id, REVIEW, dict(fields, kind="verification",
             execution_comment_id=execution_id, registration_id=prior_id, outcome="not_met", checks={"target_defect": "fail"},
             speed_measurement=measurement, evidence_refs=refs))
@@ -372,7 +432,8 @@ class AudioAuthorizationTest(unittest.TestCase):
                       verification=dict(event_id=review_id, evidence_ref=ref(review_id), occurred_at=AT))
         self.snap.update(question_key="the next repair", prior_registration_id=prior_id, target_version="v3",
                          success_criteria=prior["success_criteria"])
-        self.snap["facts"].update(action_authorization_ref=ref(policy_id), defect_ref=ref(execution_id),
+        self.snap["facts"].update(speed_standard=prior["facts"]["speed_standard"],
+                                  action_authorization_ref=ref(policy_id), defect_ref=ref(execution_id),
                                   speed_adjustments={"0": "首句一气接续"})
 
         def actual_prepare():
@@ -406,6 +467,22 @@ class AudioAuthorizationTest(unittest.TestCase):
             ticket = self.pilot.speed_ticket(identifier)
             self.assertEqual((ticket["indexes"], ticket["adjustments"], ticket["scope"]["max_generation_per_segment"]),
                              ([0], {"0": "首句一气接续"}, 1))
+            unrelated = snapshot()
+            unrelated["question_key"] = "ordinary unsent"
+            unrelated["task_id"] = unrelated["origin"]["issue_id"] = uid(124)
+            self.pilot.rules.register(unrelated)
+            previous_writes = list(self.requests)
+            readonly = Pilot(self.pilot.rules.config.model_dump(), self.pilot.rules.checkpoint, self.policy,
+                             self.pilot.client, read_only=True)
+            with readonly.rules.transaction() as conn:
+                self.assertGreater(conn.execute("SELECT count(*) FROM outbox WHERE receipt IS NULL").fetchone()[0], 0)
+            with patch.object(readonly, "current", side_effect=self.pilot.current.side_effect) as get:
+                self.assertEqual(readonly.speed_ticket(identifier), ticket)
+                self.assertEqual(len(self.requests), len(previous_writes))
+                get.side_effect = None
+                get.return_value = {"status": "met", "reference": allow}
+                with self.assertRaisesRegex(ValueError, "no current confirmed direct failure"):
+                    readonly.speed_ticket(identifier)
             self.snap["question_key"] = "duplicate relay or observation"
             with self.assertRaisesRegex(ValueError, "already has a successor"):
                 self.pilot.register(actual_prepare())
