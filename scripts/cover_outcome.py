@@ -654,10 +654,10 @@ class Pilot:
             executed, checked_verification = checked_audio_receipts(
                 self, thread, prep, identifier, execution_id, execution, verification,
             )
-            if executed is not execution and verification_id_ref == identifier and (
+            if (executed is not execution or verification.get("speed_measurement") is not None) and (
                     not verified["first_effective_action"]
                     or verified["first_effective_action"] != applied["first_effective_action"]):
-                raise ValueError("the signed historical revision must contain the same actual execution")
+                raise ValueError("the signed registration revision must contain the same actual execution")
             verify_audio(site.facts, checked["facts"], executed, checked_verification)
         application = applied["application"]
         action = applied["first_effective_action"]

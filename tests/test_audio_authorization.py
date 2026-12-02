@@ -301,9 +301,10 @@ class AudioAuthorizationTest(unittest.TestCase):
         ):
             with self.subTest(conflicting=conflicting), self.assertRaises(ValueError):
                 check_pair(actual, conflicting)
-        self.assertIs(check_pair(normalized, review)[1], review)
+        self.assertEqual(check_pair(normalized, review)[1], checked_review)
         explicit_review = dict(review, audio_scope=expected)
         self.assertIs(check_pair(actual, explicit_review)[1], explicit_review)
+        self.assertIs(check_pair(normalized, explicit_review)[1], explicit_review)
         for conflicting in (
             dict(review, speed_measurement=dict(measurement, artifact_sha256=hashes[1])),
             dict(review, speed_measurement=dict(measurement, segments=list(reversed(measurement["segments"])))),
@@ -314,6 +315,9 @@ class AudioAuthorizationTest(unittest.TestCase):
         ):
             with self.subTest(conflicting=conflicting), self.assertRaises(ValueError):
                 check_pair(actual, conflicting)
+        with self.assertRaisesRegex(ValueError, "unique native slot"):
+            check_pair(normalized, dict(explicit_review, speed_measurement=dict(
+                measurement, segments=list(reversed(measurement["segments"])))))
         for bad in (dict(actual, transcript_sha256="0"*64), dict(actual, registration_revision=target_revision+1),
                     dict(actual, audio_scope={**actual["audio_scope"], "voice_reference": "wrong"})):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
@@ -476,7 +480,7 @@ class AudioAuthorizationTest(unittest.TestCase):
             thread.check_audio_authorization(scope(site.facts), LATER, valid_until=AFTER, frozen=prep["audio_authorization"])
 
     def test_normal_registration_renews_only_verified_speed_failure_and_deduplicates(self):
-        from audio_speed_renewal import SPEED_UNIT
+        from audio_speed_renewal import checked_audio_receipts, SPEED_UNIT
 
         execution_id, review_id, policy_id = [uid(i) for i in (120, 121, 122)]
         prior = snapshot()
@@ -509,6 +513,14 @@ class AudioAuthorizationTest(unittest.TestCase):
         self.rows[review_id] = row(review_id, REVIEW, dict(fields, kind="verification",
             execution_comment_id=execution_id, registration_id=prior_id, outcome="not_met", checks={"target_defect": "fail"},
             speed_measurement=measurement, evidence_refs=refs))
+        native = NativeThread(self.policy, Site.model_validate(prior))
+        executed, _ = native.receipt(execution_id, "execution", LEAD)
+        reviewed, _ = native.receipt(review_id, "verification", REVIEW)
+        self.assertEqual(checked_audio_receipts(self.pilot, native, {}, prior_id, execution_id, executed, reviewed),
+                         (executed, reviewed))
+        with self.assertRaisesRegex(ValueError, "contradicts"):
+            checked_audio_receipts(self.pilot, native, {}, prior_id, execution_id, executed,
+                                   dict(reviewed, outcome="met", checks={"target_defect": "pass"}))
         allow = dict(registration_id=prior_id, project_id=P, revision=1)
         result = dict(outcome="not_met", application={"effective_candidate_id": "retake-segment"},
                       application_artifact_version="v2", verification_artifact_version="v2",
