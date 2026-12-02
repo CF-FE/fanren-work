@@ -47,7 +47,13 @@ def main():
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--pilot-config", type=Path)
     subcommands = parser.add_subparsers(dest="command", required=True)
-    subcommands.add_parser("register")
+    register = subcommands.add_parser("register")
+    register.add_argument("--recall-only", action="store_true")
+    register.add_argument("--cursor")
+    register.add_argument("--outcome-source", help="Selected registration UUID and observation revision, separated by :")
+    register.add_argument("--require-outcome", action="store_true")
+    subcommands.add_parser("record").add_argument("registration_id")
+    subcommands.add_parser("flush").add_argument("--registration-id")
     preview = subcommands.add_parser("preview")
     preview.add_argument("--draft-ref", required=True)
     subcommands.add_parser("pilot-recall").add_argument("--cursor")
@@ -55,15 +61,17 @@ def main():
     for name in PILOT_COMMANDS[2:]:
         subcommands.add_parser(name).add_argument("registration_id")
     args = parser.parse_args()
-    if args.command in PILOT_COMMANDS:
-        if args.offline or args.pilot_config is None:
+    pilot_requested = args.command in PILOT_COMMANDS
+    online = not args.offline and args.pilot_config is not None
+    if pilot_requested or (online and args.command in ("register", "record", "flush")):
+        if not online:
             parser.error("the outcome pilot requires the enabled online host binding")
         from cover_outcome import Pilot, project_client
         import httpx
         import sqlite3
         try:
             binding, pilot = [json.loads(path.read_text()) for path in (args.config, args.pilot_config)]
-            value = {} if args.command == "pilot-flush" else json.load(sys.stdin)
+            value = {} if args.command in ("pilot-flush", "flush") else json.load(sys.stdin)
             if args.command in ("pilot-recall", "pilot-register"):
                 project_snapshot(value["snapshot"])
             with project_client() as client:
@@ -74,6 +82,32 @@ def main():
                     output = tool.register(value)
                 elif args.command == "pilot-flush":
                     output = {"delivery": tool.flush(args.registration_id)}
+                elif args.command == "register":
+                    snapshot = project_snapshot(value)
+                    source = None
+                    if args.outcome_source is not None:
+                        key, revision = args.outcome_source.rsplit(":", 1)
+                        source = {"project_id": snapshot["project_id"], "registration_id": key, "revision": int(revision)}
+                    business = tool.business_input(snapshot, source)
+                    if args.recall_only and business is not None:
+                        output = tool.recall(business, args.cursor)
+                    elif args.recall_only or ((source is not None or args.require_outcome) and business is None):
+                        raise ValueError("a valid new original preparation is required for outcome recall")
+                    elif business is None:
+                        return original(args, snapshot)
+                    else:
+                        result = tool.register(business)
+                        output = {**result["registration"], "direct_outcome": result["target_receipt"]}
+                elif args.command in ("record", "flush"):
+                    rc, output = original(args, value, capture=True)
+                    if rc == 0:
+                        try:
+                            output["direct_outcome"] = tool.recover_outcomes(args.registration_id)
+                        except (KeyError, ValueError, OSError, sqlite3.Error, subprocess.SubprocessError, httpx.HTTPError) as error:
+                            output["direct_outcome"] = {"status": "pending",
+                                "reason": type(error).__name__ if isinstance(error, httpx.HTTPError) else str(error)}
+                    print(json.dumps(output, ensure_ascii=False))
+                    return rc
                 else:
                     operation = tool.observe if args.command == "pilot-observe" else tool.use
                     output = operation(args.registration_id, value)
@@ -84,12 +118,19 @@ def main():
                 parser.error("pilot service connection failed; retry the original checkpoint")
             parser.error(str(error))
     try:
-        value = json.load(sys.stdin)
-        if not isinstance(value, dict):
-            raise ValueError("snapshot must be a JSON object")
-        snapshot = project_snapshot(value)
+        value = {} if args.command == "flush" else json.load(sys.stdin)
+        if args.command in ("register", "preview"):
+            if not isinstance(value, dict):
+                raise ValueError("snapshot must be a JSON object")
+            if args.command == "register" and (args.recall_only or args.outcome_source is not None or args.require_outcome):
+                raise ValueError("outcome recall requires the enabled online host binding")
+            value = project_snapshot(value)
     except ValueError as error:
         parser.error(str(error))
+    return original(args, value)
+
+
+def original(args, value, *, capture=False):
     command = [sys.executable, "-m", "decision_service.project_rules", "--config", str(args.config),
                "--checkpoint", str(args.checkpoint)]
     if args.offline:
@@ -97,7 +138,13 @@ def main():
     command.append(args.command)
     if args.command == "preview":
         command.extend(("--draft-ref", args.draft_ref))
-    return subprocess.run(command, input=json.dumps(snapshot, ensure_ascii=False), text=True, check=False).returncode
+    if args.command == "record":
+        command.append(args.registration_id)
+    result = subprocess.run(command, input=json.dumps(value, ensure_ascii=False), text=True,
+                            check=False, stdout=subprocess.PIPE if capture else None)
+    if capture:
+        return result.returncode, json.loads(result.stdout)
+    return result.returncode
 
 
 if __name__ == "__main__":

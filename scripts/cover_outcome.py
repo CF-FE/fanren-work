@@ -71,11 +71,26 @@ class NativeThread:
         content = row["content"].strip()
         if content.startswith("/note\n"):
             content = content[len("/note\n"):].lstrip()
-        header, _, document = content.partition("\n")
-        if header != MARKER:
+        if content.startswith(MARKER + "\n"):
+            document = content[len(MARKER) + 1:]
+        else:
+            _, separator, document = content.rpartition("\n" + MARKER + "\n")
+            if not separator:
+                return None
+        if not document:
             return None
         fields = json.loads(document)
         return fields if isinstance(fields, dict) else None
+
+    def in_scope(self, row):
+        parent = self.site.origin.parent_comment_id
+        current, visited = row, set()
+        while current["id"] != parent:
+            if current["id"] in visited or current.get("parent_id") not in self.comments:
+                return False
+            visited.add(current["id"])
+            current = self.comments[current["parent_id"]]
+        return True
 
     def receipt(self, identifier, kind, author):
         row = self.comments.get(uuid(identifier))
@@ -84,13 +99,8 @@ class NativeThread:
         created_at = row["created_at"]
         if row["revision"] != 1 or instant(row.get("updated_at") or created_at) != instant(created_at):
             raise ValueError("edited comments cannot establish the original event time")
-        parent = self.site.origin.parent_comment_id
-        current, visited = row, set()
-        while current["id"] != parent:
-            if current["id"] in visited or current.get("parent_id") not in self.comments:
-                raise ValueError("receipt is outside the frozen original thread")
-            visited.add(current["id"])
-            current = self.comments[current["parent_id"]]
+        if not self.in_scope(row):
+            raise ValueError("receipt is outside the frozen original thread")
         fields = self.fields(row)
         if fields is None:
             raise ValueError("missing structured native receipt")
@@ -99,6 +109,19 @@ class NativeThread:
         if "occurred_at" in fields and instant(fields["occurred_at"]) != instant(created_at):
             raise ValueError("a different event time needs an independent native original")
         return fields, created_at
+
+    def matching(self, kind, author):
+        found = []
+        for row in self.comments.values():
+            if row["author_id"] != author or not self.in_scope(row):
+                continue
+            try:
+                fields = self.fields(row)
+            except ValueError:
+                continue
+            if fields and (fields.get("kind"), fields.get("unit_id")) == (kind, self.site.unit_id):
+                found.append((row["id"], fields))
+        return found
 
     def reference(self, identifier):
         return f"multica:{self.site.origin.instance_id}:{self.site.task_id}:comment:{uuid(identifier)}"
@@ -185,6 +208,93 @@ class Pilot:
             raise ValueError("independent native reviewer must differ from both lead and producer")
         return site, {"comment_id": comment_id, "producer_id": producer, "reviewer_id": reviewer,
                       "comment_revision": thread.comments[comment_id]["revision"]}
+
+    def business_input(self, snapshot, source=None):
+        site = Site.model_validate(snapshot)
+        identifier = stable_id("registration", site.identity())
+        with self.rules.transaction() as conn:
+            row = conn.execute("SELECT 1 FROM fanren_outcome_units WHERE id=?", (identifier,)).fetchone()
+            if row:
+                preparation, selected, _ = self.state(conn, identifier)
+                return {"snapshot": snapshot, "prepare_comment_id": preparation["comment_id"],
+                        "source_reference": selected if source is None else source}
+            if conn.execute("SELECT 1 FROM sites WHERE id=?", (identifier,)).fetchone():
+                return None
+        policy = self.policy
+        windows = policy.get("scene_enabled_at") or {COVER_SCENE: policy.get("enabled_at")}
+        enabled = windows.get(site.scene)
+        if (enabled is None or site.sample_kind != "natural" or site.prior_registration_id is not None
+                or site.origin is None or instant(site.observed_at) < instant(enabled)
+                or (site.workspace_id, site.project_id, site.origin.instance_id, site.owner_ref) != (
+                    policy["workspace_id"], policy["project_id"], policy["instance_id"], f"agent:{policy['lead_id']}"
+                )):
+            return None
+        if not os.environ.get("MULTICA_CLI_PATH") or not os.environ.get("MULTICA_TOKEN"):
+            return None
+        try:
+            thread = NativeThread(policy, site)
+        except (ValueError, subprocess.SubprocessError, OSError):
+            return None
+        preparation = [cid for cid, fields in thread.matching("prepare", policy["lead_id"])
+                       if fields.get("artifact_version") == site.target_version]
+        if len(preparation) > 1:
+            raise ValueError("more than one native preparation matches the same new unit and version")
+        if not preparation:
+            return None
+        return {"snapshot": snapshot, "prepare_comment_id": preparation[0], "source_reference": source}
+
+    def has_business_outcome(self, identifier):
+        with self.rules.transaction() as conn:
+            return conn.execute("SELECT 1 FROM fanren_outcome_units WHERE id=?", (identifier,)).fetchone() is not None
+
+    def recover_outcomes(self, identifier=None):
+        if identifier is None:
+            with self.rules.transaction() as conn:
+                open_units = [row["id"] for row in conn.execute("""
+                    SELECT DISTINCT id FROM fanren_outcome_outbox WHERE receipt IS NULL ORDER BY id
+                """)]
+            return {unit: self.flush(unit) for unit in open_units}
+        if not self.has_business_outcome(identifier):
+            return {"status": "original"}
+        delivered = self.flush(identifier)
+        with self.rules.transaction() as conn:
+            prep, selected, snapshot = self.state(conn, identifier)
+            existing = conn.execute("""SELECT operation, revision, body FROM fanren_outcome_outbox WHERE id=?""",
+                                    (identifier,)).fetchall()
+        if not any(row["operation"] == "target" for row in existing):
+            return {"status": "target_pending", "delivery": delivered}
+        thread = NativeThread(self.policy, Site.model_validate(snapshot))
+        try:
+            application = self.confirmed_registration(identifier)
+        except ValueError:
+            return {"status": "registration_pending", "delivery": delivered}
+        observations = [row for row in existing if row["operation"] == "observe"]
+        seen = {json.loads(row["body"])["verification"]["event_id"] for row in observations}
+        if application.get("application") is not None and application.get("first_effective_action") is not None:
+            for cid, verification in thread.matching("verification", prep["reviewer_id"]):
+                if cid in seen:
+                    continue
+                execution_id = verification["execution_comment_id"]
+                execution, _ = thread.receipt(execution_id, "execution", prep["producer_id"])
+                revision = max((row["revision"] for row in observations), default=0) + 1
+                result = self.observe(identifier, {
+                    "application_registration_revision": application["revision"], "revision": revision,
+                    "adoption_comment_id": execution["adoption_comment_id"], "execution_comment_id": execution_id,
+                    "verification_comment_id": cid,
+                })
+                delivered.extend(result["delivery"])
+                break
+        if selected is not None and not any(row["operation"] == "use" for row in existing):
+            uses = [(cid, fields) for cid, fields in thread.matching("use", self.policy["lead_id"])
+                    if fields.get("source_reference") == selected]
+            if len(uses) > 1:
+                raise ValueError("more than one native effect declares the same frozen source")
+            if uses:
+                cid, fields = uses[0]
+                use = self.use(identifier, {"registration_revision": fields.get("registration_revision", 1),
+                                            "effect_comment_id": cid})
+                delivered.extend(use["delivery"])
+        return {"status": "recorded" if seen or delivered else "awaiting_verification", "delivery": delivered}
 
     def recall(self, raw, cursor=None):
         site, _ = self.prepare(raw)

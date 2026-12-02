@@ -59,3 +59,11 @@ python -m decision_service.project_rules --config "$RUN_BINDING" --checkpoint "$
 - **事前边界。** 用 `<episode_id>:<segment_id>` 作为稳定 `unit_id`，如 `11-04:P023`。在 snapshot 的 `facts` 和原负责人 prepare 评论的 `audio_scope` 中锁同样的 `episode_id`、`segment_id`、`transcript_revision`、`line_text`、`voice_reference`、`defect_ref` 和 `action_authorization_ref`。在 facts 中按原件记录 `defect_confirmed`、`scope_verified`、`action_authorized`。标准来自本卡实际要求。在 facts 和 audio_scope 另锁数组 required_checks（直接目标必须核的项，至少 target_defect）与 preservation_checks（本次结论须保持的约束）。原生 prepare 的两数组分别按名称排序。无批准、无独立核听人或已执行的原单位均不纳入。
 - **执行与后验。** 允许候选 `retake-segment` 和 `hold-for-listening`。暂缓保持待验；采用定点返工后，原执行者按现用入口产出小段及相邻实际接缝，给版本、原 Job 或 Run、成品及摘要。执行、核验都附同一 `audio_scope`。独立核听者在 verification 的 `checks` 分别填 `transcript`（实际台词）、`voice`（原角色声线）、`target_defect`（本次问题）、`seams`（相邻接缝、必要时字幕）、`technical`（对应卡上的实测）；值为 `pass`、`fail` 或 `pending`。五项原状态保留在被精确引用的独立核验原评论。仅冻结的直接必验与保真项决定 met/not_met。该集合全通过才写 met，有已证失败才写 not_met，否则保持待验。其他未验或失败项仍留原评论，供原整段验收独立办理。单修尾字时，可以只锁目标尾字及确需核实的保真项。
 - **后继与取用。** 后继版本使用同一单集、P 槽、台本、声线、事前目标和原批准范围，沿 `prior_registration_id` 及原线程 version_link；改变台词、声线或返工范围时重新确认业务授权。定点返工结果可由现任负责人在新决策前按同场景读回，来源可来自项目内其他执行者。先核确切原观察、版本、范围和失败原因，由负责人决定是否适用。只有产生实际影响才写消费登记的原线程取用回执。现有登记及观察出箱做原号对账，已收响应不重写。
+
+### 日常入口
+
+现场以凡人宿主原 `run register`、`run record` 和 `run flush` 为主。沿真实工作线程原本就会留下的准备、采用、执行及核验评论，在末段追加一行 `FANREN-ADR005` 和一个 JSON 对象。正文给人阅读，末段沿上表核角色、版本和原件。不要为同一个业务动作再写一份旁账。已有有效业务批准沿原卡引用。试点本身不增加任何生成或其他额度。
+
+- **原登记。** `run register < snapshot.json` 读取同线程、同单位和产物版本的原生准备。符合试点时在线冻结，输出保留原登记字段，另有 `direct_outcome.target` 回执。真实采用和执行由原角色按原任务获准范围办理。已要求试点的动作使用 `run register --require-outcome`，缺回执先用同一输入恢复。旧登记、未设新原生准备的普通工作、演练及同单位后继沿原入口。
+- **历史先查后用。** 同一输入可先执行 `run register --recall-only < snapshot.json`，按实际 `next_cursor` 继续。判断同场景其他执行者的精确结果确有价值时，再执行 `run register --outcome-source 登记ID:观察修订 < snapshot.json`。确定来源与新决定一同冻结。读取不代表使用，发生具体影响时在原回件附上具名 use 机器区块。
+- **原回传。** `run record 登记ID < 业务观察.json` 仍保存原采用、结果或到达节点，并检查已确认采用/动作与同原线程具名核验，生成独立观察。若核验比传统回件晚，`run flush --registration-id 登记ID` 会再看原线程。普通 `run flush` 也会重放已冻结的结果出箱。同号已办不会重记，进度仍待或失败时保留原意见和实际状态。既有 `pilot-*` 可继续恢复已知旧操作号。
