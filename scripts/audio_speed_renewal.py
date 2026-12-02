@@ -261,6 +261,45 @@ def check_retained_execution(pilot, thread, preparation, source_id, execution_id
         raise ValueError("historical execution must match the target frozen before the actual adoption")
 
 
+def check_renewal_slots(pilot, thread, preparation, slots):
+    permit = preparation.get("audio_authorization") or {}
+    if permit.get("role") != "speed_renewal":
+        return
+    renewal = permit["renewal"]
+    previous_id = renewal["source_registration_id"]
+    if previous_id != thread.site.prior_registration_id or [slot["slot_id"] for slot in slots] != renewal["slot_ids"]:
+        raise ValueError("the executed slots must match the frozen renewal")
+    reuse = renewal["reuse"]
+    prior_refs = ()
+    checked_refs = set()
+    if reuse:
+        with pilot.rules.transaction() as conn:
+            prior_preparation, _, prior_snapshot = pilot.state(conn, previous_id)
+        prior = Site.model_validate(prior_snapshot)
+        prior_thread = type(thread)(thread.policy, prior)
+        action = pilot.confirmed_registration(previous_id)["first_effective_action"]
+        if not action:
+            raise ValueError("reuse requires the confirmed predecessor action")
+        prior_refs = action["evidence_refs"]
+    for index, slot in enumerate(slots):
+        reference = slot.get("reused_from")
+        if index in renewal["indexes"]:
+            if reference is not None:
+                raise ValueError("a generation slot cannot be reported as reused")
+            continue
+        if reuse.get(str(index)) != slot["sha256"] or not reference or reference not in prior_refs:
+            raise ValueError("reuse must match the frozen digest and confirmed predecessor action")
+        if reference in checked_refs:
+            continue
+        comment = reference.rsplit(":", 1)[-1]
+        original, occurred = prior_thread.receipt(comment, "execution", prior_preparation["producer_id"])
+        if (reference != prior_thread.reference(comment) or original.get("registration_id", previous_id) != previous_id
+                or original["artifact_version"] != prior.target_version
+                or instant(occurred) != instant(action["occurred_at"])):
+            raise ValueError("reuse must identify the original producer execution receipt")
+        checked_refs.add(reference)
+
+
 def checked_audio_receipts(pilot, thread, preparation, source_id, execution_id, execution, review):
     """Reconcile the speed result before publishing it, regardless of scope shape."""
     site = thread.site
@@ -295,6 +334,7 @@ def checked_audio_receipts(pilot, thread, preparation, source_id, execution_id, 
         site.success_criteria, measurement, refs, review.get("evidence_refs"),
         original_budget["segments"], frozen=standard, execution_slots=slots, execution_artifact_sha256=artifact,
     )
+    check_renewal_slots(pilot, thread, preparation, slots)
     if speed_check != ("fail" if failed else "pass") or (failed and review["outcome"] != "not_met"):
         raise ValueError("the speed conclusion contradicts the frozen measurement")
     if partial_execution:
