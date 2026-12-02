@@ -1,8 +1,10 @@
-# 魔金山脉：凡人全系列封面权威样板
+# 凡人单集封面案例
 
-项目所有者于 2026-12-01 指定本套魔金山脉单集封面为全系列视觉基准。原图来自仓库[原始入库提交](https://github.com/CF-FE/fanren-work/commit/5ee11ed4da74363b732b72996bc2f087a17bcfa2)。
+## 魔金山脉 01–08
 
-| 样板 | 原图 |
+这组单集封面可用于观察古金题字、版式、异兽与人物的尺度以及动作方向。原图见仓库[入库提交](https://github.com/CF-FE/fanren-work/commit/5ee11ed4da74363b732b72996bc2f087a17bcfa2)。
+
+| 集号 | 原图 |
 |---|---|
 | 魔金山脉 01 | [01.png](01.png) |
 | 魔金山脉 02 | [02.png](02.png) |
@@ -13,12 +15,8 @@
 | 魔金山脉 07 | [07.png](07.png) |
 | 魔金山脉 08 | [08.png](08.png) |
 
-同目录 [cover.png](cover.png) 单独列示，不计入 01–08 单集样板。
+同目录另收录 [cover.png](cover.png)。
 
-- **固定项**：以原图实物核古金书法字形、题字层级、细金框、文字位置及安全边距。节目名、主标题与集号要清楚；单集右上只写篇内两位序号。没有可验证的字体名或源层时以样板字形为准，不以近似色代替字形。
-- **可变项**：只复用装帧语言，不复用样板的剧情画面或人物。原著、冻结台本决定人物、动作和选镜；光影、景别与构图随剧情调整。1:1 原生构图，不拉伸。
-- **复核**：把候选高清图和实际导出的 160px 缩图与样板并排；缩图先看主标题、集号和主体是否好认，高清复核字形、回目、边距和框饰。样板不是后续单集的验收或发布授权。
+魔金山脉和广寒仙境两篇的历史制作证据、可借用的技法和适用条件，见[制作案例](production-case.md)。
 
-怎么选镜、怎么画、怎么修和怎么验，见[魔金山脉制作案例](production-case.md)。
-
-具体执行见[系列封面规则](../../skills/fanren-yanyi-storytelling/references/15-series-cover-consistency.md)及[项目参考](../../skills/fanren-yanyi-storytelling/references/fanren-cover-references.md)。
+实际制作按[单集封面制作流程与验收规范](../../skills/fanren-yanyi-storytelling/references/15-series-cover-consistency.md)办理。选用哪张成图、参考哪一部分，在本集简报中登记。[项目参考](../../skills/fanren-yanyi-storytelling/references/fanren-cover-references.md)另收相关案例和角色参照入口。

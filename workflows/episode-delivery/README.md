@@ -12,7 +12,7 @@ flowchart TD
     owner -->|hold| hold[暂缓处置结束：保留原结果]
 ```
 
-首轮单元是音频感知能力核实、角色素材对账和后期素材接收计划，均不是音频质量放行或整集完成。封面采用记录作为后期输入。凡人新绘、重制及换封面，先按[权威样板库](../../assets/covers/)与[同版复核规则](../../skills/fanren-yanyi-storytelling/references/15-series-cover-consistency.md)核对候选及采用范围；已完成的元数据与第二批生产保留原状态和证据，不恢复旧检查点、不重做成功片段。
+首轮单元是音频感知能力核实、角色素材对账和后期素材接收计划，均不是音频质量放行或整集完成。封面采用记录作为后期输入。凡人新绘、重制及换封面，按[制作流程与验收规范](../../skills/fanren-yanyi-storytelling/references/15-series-cover-consistency.md)核对候选、已登记参照及采用范围；已完成的元数据与第二批生产保留原状态和证据，不恢复旧检查点、不重做成功片段。
 
 ## 历史执行入口
 
