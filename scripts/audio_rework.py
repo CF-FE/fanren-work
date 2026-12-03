@@ -6,7 +6,6 @@ import re
 
 SCENE = "audio.targeted-rework"
 ACTIONS = {"retake-segment", "hold-for-listening"}
-HISTORY_BANK = "fanren-work"
 HISTORY_QUESTION = "\n\n历史经验检索："
 CHECKS = {"transcript", "voice", "target_defect", "seams", "technical"}
 SCOPE_FIELDS = ("episode_id", "segment_id", "transcript_revision", "line_text", "voice_reference", "defect_ref",
@@ -87,15 +86,14 @@ def with_project_history(conn, identifier, staged, supplied, frozen=None):
         if separator and staged["question"] == original:
             staged["question"] = frozen["question"]
         return staged
-    if staged["bank_ids"] not in (None, [], [HISTORY_BANK]):
-        raise ValueError("Fanren audio history is restricted to bank fanren-work")
+    if staged["bank_ids"]:
+        raise ValueError("new Fanren audio registrations use the service's project bank; omit bank_ids")
     if supplied.get("recall") == "skip" or staged["bank_ids"] == []:
         return staged
 
     facts = staged["facts"]
     criterion = staged["success_criteria"]
     staged["recall"] = "auto"
-    staged["bank_ids"] = [HISTORY_BANK]
     staged["question"] += (
         f"{HISTORY_QUESTION}{SCENE} 音频定点返工，{facts['episode_id']} {facts['segment_id']}。"
         f"查找同类未达到「{criterion}」的失败原因、已验证的调整和局部复用做法；"
