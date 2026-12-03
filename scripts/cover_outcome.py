@@ -12,7 +12,9 @@ import httpx
 
 from decision_service.project_rules import Configuration, ProjectRules, Site, instant, stable_id
 from decision_service.storage import canonical
-from audio_rework import SCENE as AUDIO_SCENE, scope as audio_scope, verify as verify_audio
+from audio_rework import (
+    SCENE as AUDIO_SCENE, project_history_enabled, scope as audio_scope, verify as verify_audio, with_project_history,
+)
 from audio_authorization import verify as verify_authorization
 from audio_speed_renewal import (
     authorization as speed_authorization, checked_audio_receipts, policy_receipt as speed_policy_receipt,
@@ -34,8 +36,16 @@ def project_client():
     url = httpx.URL(os.environ["DECISION_PROJECT_SERVICE_URL"])
     if (url.scheme != "https" or not url.host or url.userinfo or url.query or url.fragment):
         raise ValueError("pilot service URL must be a trusted HTTPS endpoint")
+    evaluate_path = f"{url.path.rstrip('/')}/v1/decisions/evaluate"
+
+    def allow_decision_budget(request):
+        if request.method == "POST" and request.url.path == evaluate_path:
+            # The service shares 45 seconds between recall and inference.
+            request.extensions["timeout"]["read"] = 55.0
+
     return httpx.Client(base_url=url, headers={"Authorization": f"Bearer {os.environ['DECISION_PROJECT_TOKEN']}"},
-                        timeout=15, follow_redirects=False, trust_env=False)
+                        timeout=15, follow_redirects=False, trust_env=False,
+                        event_hooks={"request": [allow_decision_budget]})
 
 
 def response(client, method, path, **kwargs):
@@ -527,6 +537,7 @@ class Pilot:
                 refs.append(historic)
             staged["evidence_refs"] = list(dict.fromkeys([*staged["evidence_refs"], *refs]))
         selected = raw.get("source_reference")
+        project_history = project_history_enabled(self.rules, site)
         with self.rules.transaction() as conn:
             old = conn.execute("SELECT 1 FROM fanren_outcome_units WHERE id=?", (identifier,)).fetchone()
             if old:
@@ -534,10 +545,14 @@ class Pilot:
                 expected = dict(saved_snapshot, facts={
                     key: value for key, value in saved_snapshot["facts"].items() if key != "prior_direct_outcome"
                 })
+                if project_history:
+                    staged = with_project_history(conn, identifier, staged, raw["snapshot"], expected)
                 if (saved_prepare, saved_selection, expected) != (preparation, selected, staged):
                     raise ValueError("the pilot registration was already frozen with a different input")
             else:
                 saved_snapshot = None
+                if project_history:
+                    staged = with_project_history(conn, identifier, staged, raw["snapshot"])
         if saved_snapshot is None:
             self.recall(raw)
             if selected is not None:

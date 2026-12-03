@@ -1,10 +1,13 @@
 """Scope and independent acceptance checks for one Fanren audio repair."""
 
+import json
 import re
 
 
 SCENE = "audio.targeted-rework"
 ACTIONS = {"retake-segment", "hold-for-listening"}
+HISTORY_BANK = "fanren-work"
+HISTORY_QUESTION = "\n\n历史经验检索："
 CHECKS = {"transcript", "voice", "target_defect", "seams", "technical"}
 SCOPE_FIELDS = ("episode_id", "segment_id", "transcript_revision", "line_text", "voice_reference", "defect_ref",
                 "action_authorization_ref")
@@ -62,6 +65,43 @@ def snapshot(value):
     ):
         raise ValueError("audio repair is limited to the original segment or a listening hold")
     return value
+
+
+
+def project_history_enabled(rules, site):
+    binding = rules.binding(site) if site.scene == SCENE else None
+    return binding is not None and binding.repository_id == "CF-FE/fanren-work"
+
+
+def with_project_history(conn, identifier, staged, supplied, frozen=None):
+    if frozen is None:
+        prior = conn.execute("SELECT input FROM sites WHERE id=?", (identifier,)).fetchone()
+        frozen = json.loads(prior["input"]) if prior is not None else None
+    if frozen is not None:
+        # An omitted setting keeps the original, including the old default skip.
+        # An explicit change still reaches the ordinary frozen-input check.
+        for name, default in (("recall", "skip"), ("bank_ids", None)):
+            if name not in supplied:
+                staged[name] = frozen.get(name, default)
+        original, separator, _ = frozen["question"].partition(HISTORY_QUESTION)
+        if separator and staged["question"] == original:
+            staged["question"] = frozen["question"]
+        return staged
+    if staged["bank_ids"] not in (None, [], [HISTORY_BANK]):
+        raise ValueError("Fanren audio history is restricted to bank fanren-work")
+    if supplied.get("recall") == "skip" or staged["bank_ids"] == []:
+        return staged
+
+    facts = staged["facts"]
+    criterion = staged["success_criteria"]
+    staged["recall"] = "auto"
+    staged["bank_ids"] = [HISTORY_BANK]
+    staged["question"] += (
+        f"{HISTORY_QUESTION}{SCENE} 音频定点返工，{facts['episode_id']} {facts['segment_id']}。"
+        f"查找同类未达到「{criterion}」的失败原因、已验证的调整和局部复用做法；"
+        "保留原词、原声线和已通过的片段。"
+    )
+    return staged
 
 
 def verify(source_facts, checked_facts, execution, verification):
