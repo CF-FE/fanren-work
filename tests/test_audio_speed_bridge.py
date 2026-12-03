@@ -51,6 +51,18 @@ def speed_ticket():
 
 
 class BridgeTest(unittest.TestCase):
+    def test_private_issue_gate_leaves_legacy_execution_closed_and_protects_old_slot(self):
+        from audio_speed_bridge import allow_execution
+        old_unit = '12-02:P023'
+        policy = dict(enable_execution=False, private_approval=dict(
+            execution_issues=[ISSUE], protected_units={ISSUE: [old_unit]}))
+        private = dict(speed_ticket(), ticket_kind='private_retake')
+        allow_execution(policy, ISSUE, private)
+        for target, ticket in [(ISSUE, speed_ticket()), (SCHEDULE, private),
+                               (ISSUE, dict(private, unit_id=old_unit))]:
+            with self.assertRaisesRegex(ValueError, 'closed'):
+                allow_execution(policy, target, ticket)
+
     def test_native_window_requires_real_end_and_exact_current_scope(self):
         from audio_speed_bridge import current_window
         window = current_window(gpu_rows(), POLICY, DISPATCH, now=NOW)

@@ -3,9 +3,12 @@
 import hashlib
 import json
 import re
+import sys
+from uuid import UUID
 
-from decision_service.project_rules import instant
-from audio_rework import budget
+from decision_service.project_rules import Site, instant
+from decision_service.storage import canonical
+from audio_rework import SCENE, SCOPE_FIELDS, budget
 
 NATIVE_MEMBER = ("member", "user")
 
@@ -80,7 +83,41 @@ def immutable(thread, row, before):
             and instant(row["created_at"]) <= instant(before))
 
 
-def verify(thread, scope, policy, before, valid_until=None, *, frozen=None, legacy=False):
+def approval_grant(site, facts):
+    bound = {key: facts.get(key) for key in SCOPE_FIELDS if key != "action_authorization_ref"}
+    if (any(not isinstance(value, str) or not value.strip() for value in bound.values())
+            or not re.fullmatch(r"P[0-9]{3,}", bound["segment_id"])
+            or site.unit_id != f"{bound['episode_id']}:{bound['segment_id']}"):
+        raise ValueError("audio approval needs the original episode, segment, words, voice and defect")
+    if "retake_instruction" in facts:
+        instruction = facts["retake_instruction"]
+        if not isinstance(instruction, str) or not instruction.strip():
+            raise ValueError("the frozen retake instruction must be nonempty text")
+        bound["retake_instruction"] = instruction
+    return dict(bound, unit_id=site.unit_id, candidate_id="retake-segment", artifact_version=site.target_version)
+
+
+def render_approval_scope(grant):
+    # Quote values individually so embedded line breaks cannot change field boundaries.
+    def quote(value):
+        return json.dumps(value, ensure_ascii=False)
+
+    parts = "、".join(quote(part) for part in grant["segments"])
+    count = grant["max_generation_per_segment"]
+    instruction = grant.get("retake_instruction")
+    return "\n".join((
+        f"请批准第 {quote(grant['episode_id'])} 集 {grant['segment_id']} 的定点补录，"
+        f"成品限 {quote(grant['artifact_version'])} 版，保留原词和原声线参数。",
+        f"台本版本 {quote(grant['transcript_revision'])}，原词 {quote(grant['line_text'])}。",
+        f"原声线参数 {quote(grant['voice_reference'])}。",
+        *((f"仅将表演提示改为 {quote(instruction)}。",) if instruction else ()),
+        f"只补录以下 {len(grant['segments'])} 片，保持顺序，每片最多生成 {count} 次。{parts}",
+        f"原问题记录 {quote(grant['defect_ref'])}。",
+        f"台本校验值 {grant['transcript_sha256']}（供系统核对）。",
+    ))
+
+
+def verify(thread, scope, policy, before, valid_until=None, *, frozen=None, legacy=False, load_approval=None):
     authorizers = policy["audio_authorizers"]
     ref = scope["action_authorization_ref"]
     child_id = ref.rpartition(":")[-1]
@@ -88,18 +125,17 @@ def verify(thread, scope, policy, before, valid_until=None, *, frozen=None, lega
     if not immutable(thread, row, before) or thread.reference(child_id) != ref:
         raise ValueError("the audio action has no immutable authorization in the original Issue thread")
     poster = event(thread, row)
-    bound = {key: scope[key] for key in
-             ("episode_id", "segment_id", "transcript_revision", "line_text", "voice_reference", "defect_ref")}
-    bound.update(unit_id=thread.site.unit_id, candidate_id="retake-segment", artifact_version=thread.site.target_version)
     direct = row["author_type"] in NATIVE_MEMBER and row["author_id"] in authorizers
+    private = None
     if legacy:
         if not direct:
             raise ValueError("historical audio grants require the original authorized member")
         claim = thread.fields(row) or {}
         origin, role = poster, "direct"
-        expected = bound
+        expected = {key: scope[key] for key in SCOPE_FIELDS if key != "action_authorization_ref"}
+        expected.update(unit_id=thread.site.unit_id, candidate_id="retake-segment", artifact_version=thread.site.target_version)
     else:
-        expected = {**bound, **budget(scope)}
+        expected = {**approval_grant(thread.site, scope), **budget(scope)}
         if frozen is not None:
             if frozen["poster"] != poster or frozen["scope"] != expected:
                 raise ValueError("frozen audio approval proof differs from its original comment or scope")
@@ -117,7 +153,13 @@ def verify(thread, scope, policy, before, valid_until=None, *, frozen=None, lega
             if imported["poster_sha256"] != poster["sha256"]:
                 raise ValueError("imported UI authorization bytes do not match the host pin")
         claim = decode_stored(document)
-        if role == "direct":
+        if role == "private_approval" or (frozen is None and "approval_request_id" in claim):
+            if role == "direct" or imported is not None or "approval_ref" in claim:
+                raise ValueError("private approval needs an unambiguous original-thread relay")
+            match_original(claim, expected)
+            origin = private = checked_private(thread, policy, claim, expected, row, load_approval)
+            role = "private_approval"
+        elif role == "direct":
             if "approval_ref" in claim:
                 raise ValueError("a relayed source must use a bound relay account")
             origin = poster
@@ -129,7 +171,7 @@ def verify(thread, scope, policy, before, valid_until=None, *, frozen=None, lega
                 raise ValueError("imported G8 relay declares a conflicting original approval reference")
         else:
             source_ref = relay_source_reference(thread, claim, g8=role == "g8")
-        if role != "direct":
+        if role not in ("direct", "private_approval"):
             if not isinstance(source_ref, str):
                 raise ValueError("relay must name the original audio approval reference")
             if source_ref.startswith("Sentinel_"):
@@ -146,13 +188,16 @@ def verify(thread, scope, policy, before, valid_until=None, *, frozen=None, lega
         # The original grant, not the relay account, has business approval authority.
         raise ValueError("original audio authorizer is not authorized")
     references = {child_id, ref, origin["ref"], origin["ref"].rpartition(":")[-1]}
+    if private:
+        references.update((private["reply_ref"], private["issue_ref"], private["request_comment_ref"],
+                           private["request_comment_ref"].rpartition(":")[-1]))
     if origin.get("attestation"):
         refs = origin["attestation"]["ref"]
         references.update((refs, refs.rpartition(":")[-1]))
     for other in thread.comments.values():
         if (other["id"] == child_id or other["author_id"] not in authorizers
                 or other["author_type"] not in NATIVE_MEMBER or not thread.in_scope(other)
-                or other.get("deleted_at") or instant(other["created_at"]) < instant(origin["created_at"])
+                or other.get("deleted_at") or (not private and instant(other["created_at"]) < instant(origin["created_at"]))
                 or (valid_until is not None and instant(other["created_at"]) > instant(valid_until))):
             continue
         if legacy:
@@ -161,7 +206,7 @@ def verify(thread, scope, policy, before, valid_until=None, *, frozen=None, lega
             document = thread.document(other)
             update = decode_stored(document) if document else {}
         if (update.get("kind"), update.get("state")) == ("authorization", "revoked") and any(
-            revokes(thread, policy, update.get(field), references, origin["ref"])
+            revokes(thread, policy, update.get(field), references, origin["ref"], private=private)
             for field in ("authorization_comment_id", "approval_ref")
         ):
             raise ValueError("the exact audio repair authorization was revoked")
@@ -176,6 +221,63 @@ def match_original(fields, expected):
         fields.get(key) != value or type(fields.get(key)) is not type(value) for key, value in expected.items()
     ):
         raise ValueError("authorization does not approve the exact audio repair, version, segments and budget")
+
+
+def checked_private(thread, policy, claim, expected, row, load_approval):
+    config = policy.get("audio_private_approval")
+    if not config or load_approval is None:
+        raise ValueError("private audio approval is disabled for this project")
+    site = thread.site
+    if site.unit_id in config.get("protected_units", {}).get(site.task_id, ()):
+        raise ValueError("this native audio unit must use its existing approval and execution ledger")
+    request_id, issue_ref = claim.get("approval_request_id"), claim.get("approval_issue_ref")
+    if not isinstance(request_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,199}", request_id):
+        raise ValueError("invalid private audio approval_request_id")
+    issue_base = config["issue_base_url"].rstrip("/")
+    if not isinstance(issue_ref, str):
+        raise ValueError("private audio approval requires the original Issue comment link")
+    issue_url, separator, comment_id = issue_ref.partition("#comment-")
+    try:
+        valid_id = str(UUID(comment_id)) == comment_id
+    except ValueError:
+        valid_id = False
+    issue_refs = {f"{issue_base}/{site.task_id}"}
+    if thread.issue_identifier:
+        issue_refs.add(f"{issue_base}/{thread.issue_identifier}")
+    anchor = thread.comments.get(comment_id)
+    if (not separator or issue_url not in issue_refs or not valid_id or anchor is row
+            or not immutable(thread, anchor, row["created_at"])):
+        raise ValueError("private audio approval is outside the frozen original Issue and request thread")
+
+    data = load_approval(request_id)
+    fixed = dict(project_id=site.project_id, request_id=request_id, issue_ref=issue_ref, scope=render_approval_scope(expected),
+                 status="approved", decision="approved")
+    for field, value in fixed.items():
+        if data.get(field) != value:
+            raise ValueError(f"private audio approval {field} does not match the approved original work unit")
+    for field in ("approver_id", "reply_ref", "attested_by"):
+        if not isinstance(data.get(field), str) or not data[field].strip():
+            raise ValueError(f"private audio approval receipt is missing {field}")
+    attestors = config.get("attestors")
+    if (not isinstance(attestors, list) or data["attested_by"] not in attestors
+            or data["approver_id"] not in policy["audio_authorizers"]):
+        raise ValueError("private audio approval has an unauthorized approver or attestor")
+    proof = {**fixed, **{key: data[key] for key in ("approver_id", "reply_ref", "attested_by")}}
+    at = data.get("attested_at")
+    if not isinstance(at, str):
+        raise ValueError("private audio approval receipt is missing attested_at")
+    try:
+        ordered = instant(anchor["created_at"]) <= instant(at) <= instant(row["created_at"])
+    except ValueError:
+        ordered = False
+    if not ordered:
+        raise ValueError("private audio approval attested_at must follow the original request anchor and precede the relay")
+    proof["attested_at"] = at
+    # The native relay time is observable even if the receipt has no original reply timestamp.
+    return {**proof, "format": "decision_service_private_approval",
+            "ref": f"decision-service:{site.project_id}:approval:{request_id}",
+            "request_comment_ref": thread.reference(comment_id), "actor_id": proof["approver_id"],
+            "created_at": row["created_at"], "sha256": digest(canonical(proof))}
 
 
 def checked_native(thread, source_ref, authorizers, expected, before, pin):
@@ -203,7 +305,7 @@ def checked_native(thread, source_ref, authorizers, expected, before, pin):
     return event(thread, source)
 
 
-def revokes(thread, policy, ref, references, origin):
+def revokes(thread, policy, ref, references, origin, *, private=None):
     if not isinstance(ref, str):
         return False
     if ref in references:
@@ -221,8 +323,13 @@ def revokes(thread, policy, ref, references, origin):
         document = thread.document(sibling)
         if not document:
             return False
+        claim = decode_stored(document)
+        if private:
+            return (claim.get("approval_request_id"), claim.get("approval_issue_ref")) == (
+                private["request_id"], private["issue_ref"]
+            )
         g8 = sibling["author_type"] in NATIVE_MEMBER and sibling["author_id"] == policy.get("audio_g8_member_id")
-        return relay_source_reference(thread, decode_stored(document), g8=g8) == origin
+        return relay_source_reference(thread, claim, g8=g8) == origin
     except ValueError:
         return False
 
@@ -241,3 +348,14 @@ def checked_external(thread, imported, authorizers, expected, before):
         raise ValueError("missing or mismatched original private approval provenance")
     match_original(imported["grant"], expected)
     return {**record, "sha256": digest(record["raw_text"]), "attestation": event(thread, row)}
+
+
+if __name__ == "__main__":
+    # Render from the original draft snapshot before registering its private request.
+    try:
+        draft = Site.model_validate(json.load(sys.stdin))
+        if draft.scene != SCENE or draft.origin is None or "speed_adjustments" in draft.facts:
+            raise ValueError("use the original audio targeted-rework snapshot for one-off approval")
+        print(render_approval_scope({**approval_grant(draft, draft.facts), **budget(draft.facts)}))
+    except ValueError as error:
+        raise SystemExit(str(error)) from None

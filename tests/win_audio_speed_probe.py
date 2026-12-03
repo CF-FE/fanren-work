@@ -71,7 +71,7 @@ def isolated_native_authority():
     bridge = transport(WORK / 'clou104-1002/tools/rerecord_authority.py')
     site = DISPATCH
     bridge.task_identity = lambda: ('fixture-cli', site['run_id'], OWNER)
-    policy = dict(owner_id=OWNER, schedule=POLICY, launcher='fixture-launcher')
+    policy = dict(owner_id=OWNER, schedule=POLICY, launcher='fixture-launcher', enable_execution=True)
     run = dict(id=site['run_id'], issue_id=site['issue_id'], agent_id=OWNER, status='running')
     note = native_row(site['comment_id'], marker(site, OPEN), parent=ROOT, issue_id=site['issue_id'], source_task_id=site['run_id'])
     root = native_row(ROOT, 'frozen thread', parent=None, issue_id=site['issue_id'])
@@ -102,13 +102,13 @@ def isolated_native_authority():
     print(json.dumps(dict(isolated_authority='ok', pinned_original_authorizer=True, rejected=['old run','wrong author','edited receipt'])))
 
 
-def isolated_supervision():
-    from audio_speed_supervisor import Supervisor
+def isolated_supervision(private=False):
+    from audio_speed_supervisor import Supervisor, private_voice_reference
     from audio_speed_slots import action_key
     original_entry = WORK / 'clou121-1106/tools/continue_episode.py'
     issue = '01a22d2f-8464-7f12-a083-6c92e2bb12c9'
     with TemporaryDirectory(prefix='.speed-supervision-fixture-', dir=REPO) as scratch:
-        policy = dict(workspace_root=scratch, enable_execution=True,
+        policy = dict(workspace_root=scratch, enable_execution=not private,
                       episodes={issue: {'continuation': str(original_entry.relative_to(WORK)),
                                         'sha256': sha256(original_entry.read_bytes()).hexdigest()}})
         site = dict(workspace_id=str(uuid4()), project_id=str(uuid4()), issue_id=issue,
@@ -140,6 +140,10 @@ def isolated_supervision():
                       transcript_sha256=episode.SCOPE['source_sha256'], line_text=text, segments=[text],
                       max_generation_per_segment=1,
                       voice_reference=f'{unit["identity_note"]}/{unit["preset"]}/{unit["seed"]}'))
+        if private:
+            ticket["ticket_kind"] = "private_retake"
+            ticket["scope"]["retake_instruction"] = ticket["adjustments"]["0"]
+            ticket["scope"]["voice_reference"] = private_voice_reference(unit)
         original_key = action_key(site)
         seen = []
 
@@ -172,22 +176,40 @@ def isolated_supervision():
                         observation_failures=[])
 
         controls.supervise = fake_job
+        if private:
+            try:
+                sup.submit(execution, lambda: ticket)
+            except ValueError as error:
+                assert "closed" in str(error)
+            else:
+                raise AssertionError("missing native issue permission did not close the private scope")
+            assert not sup.root.exists()
+            policy["private_approval"] = {"execution_issues": [issue]}
+            bad = dict(ticket, adjustments={"0": "Scope drift"})
+            try:
+                sup.submit(execution, lambda: bad)
+            except ValueError as error:
+                assert "fixed instruction" in str(error)
+            else:
+                raise AssertionError("changed instruction was accepted")
+            assert not sup.root.exists()
         first = sup.submit(execution, lambda: ticket)
         assert first['status'] == 'complete', first
         assert first['job_id'] == original_key and first['pid'] == 73 and first['wav_sha256'] and seen == [original_key]
-        reopened = Supervisor(dict(policy, enable_execution=False), site)
+        reopened = Supervisor(dict(policy, enable_execution=False, private_approval={}), site)
         reopened.workspace = WORK
         reopened.profile = sup.profile
         assert reopened.submit(dict(execution, run_id=str(uuid4())), lambda: None) == first
         print(json.dumps(dict(isolated_supervision='ok', dynamic_turn='P025', target_revision=7,
                               requests=1, repeat='readback only', supervisor='original launch/readback, fake Job and PCM',
-                              gpu=False, production=False)))
+                              gpu=False, production=False, private=private)))
 
 
 if __name__ == '__main__':
     if sys.argv[1:] == ['--isolated-supervision']:
         isolated_native_authority()
         isolated_supervision()
+        isolated_supervision(private=True)
     elif len(sys.argv) == 1:
         main()
     else:

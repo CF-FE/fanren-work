@@ -41,6 +41,11 @@ def scope(facts):
         raise ValueError("always freeze a check of the directly affected defect")
     if any(key in facts for key in BUDGET):
         item.update(budget(facts))
+    if "retake_instruction" in facts:
+        instruction = facts["retake_instruction"]
+        if not isinstance(instruction, str) or not instruction.strip():
+            raise ValueError("the frozen retake instruction must be nonempty text")
+        item["retake_instruction"] = instruction
     if "speed_adjustments" in facts:
         item["speed_adjustments"] = facts["speed_adjustments"]
     if "speed_standard" in facts:

@@ -360,7 +360,7 @@ def authorization(pilot, thread, before, *, allow_newer_review=False):
                                                        "voice_reference", "transcript_revision")
     ):
         raise ValueError("speed renewal must preserve frozen words, voice and segment boundaries")
-    old_thread = type(thread)(thread.policy, prior)
+    old_thread = pilot.thread(prior)
     standard, reference_ref = carried_standard(old_thread, site.prior_registration_id, preparation)
     if site.facts.get("speed_standard") != standard:
         raise ValueError("speed renewal cannot replace the prior frozen reference")
