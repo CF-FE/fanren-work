@@ -686,6 +686,22 @@ class Pilot:
             ):
                 raise ValueError("native version link does not match the adopted outcome scope")
             body["version_link_evidence_refs"] = [thread.reference(link_id)]
+        # A staged body preserves the same native reporter and signed
+        # evidence across resumed runs, including older unsigned sends.
+        with self.rules.transaction() as conn:
+            staged = conn.execute("""
+                SELECT body FROM fanren_outcome_outbox WHERE id=? AND operation='observe' AND revision=?
+            """, (identifier, raw["revision"])).fetchone()
+        if staged:
+            original = json.loads(staged["body"])
+            if {key: value for key, value in original.items() if key != "report_attestation"} != body:
+                raise ValueError("same pilot event has different frozen evidence")
+            return {"delivery": self.flush(identifier)}
+        from outcome_report_provenance import attested_report
+
+        attestation = attested_report(thread, prep, body, identifier)
+        if attestation is not None:
+            body["report_attestation"] = attestation
         self.stage(identifier, "observe", raw["revision"], body)
         return {"delivery": self.flush(identifier)}
 
