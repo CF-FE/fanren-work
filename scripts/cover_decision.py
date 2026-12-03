@@ -45,6 +45,21 @@ def requires_audio_authorization(snapshot):
     return snapshot["scene"] == AUDIO_SCENE and any(key in snapshot["facts"] for key in (*BUDGET, "speed_adjustments"))
 
 
+
+def ordinary_audio_history(rules, snapshot):
+    from audio_rework import SCENE as audio_scene, project_history_enabled, with_project_history
+    from decision_service.project_rules import Site, stable_id
+
+    if snapshot["scene"] != audio_scene:
+        return None
+    site = Site.model_validate(snapshot)
+    if not project_history_enabled(rules, site):
+        return None
+    with rules.transaction() as conn:
+        identifier = stable_id("registration", site.identity())
+        return with_project_history(conn, identifier, site.model_dump(), snapshot)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
@@ -104,23 +119,34 @@ def main():
                     elif business is None:
                         if requires_audio_authorization(snapshot):
                             raise ValueError("scoped audio authorization requires its original preparation and online target")
-                        return original(args, snapshot)
+                        staged = ordinary_audio_history(tool.rules, snapshot)
+                        if staged is None:
+                            return original(args, snapshot)
+                        output = tool.rules.register(staged)
+                        delivery = tool.rules.flush(client, retry_feedback=True)
+                        if output["registration_id"] is not None:
+                            output = tool.rules.inspect(output["registration_id"])
+                        print(json.dumps({**output, "delivery": delivery}, ensure_ascii=False))
+                        return 2 if delivery["pending"] else 0
                     else:
                         result = tool.register(business)
                         output = {**result["registration"], "direct_outcome": result["target_receipt"]}
                         if "audio_authorization" in result:
                             output["audio_authorization"] = result["audio_authorization"]
                 elif args.command in ("record", "flush"):
-                    if args.command == "record":
+                    if args.command == "flush":
+                        output = tool.rules.flush(client, retry_feedback=True)
+                        rc = 2 if output["pending"] else 0
+                    else:
                         tool.check_audio_application(args.registration_id, value)
-                    rc, raw_output = original(args, value, capture=True)
-                    try:
-                        output = json.loads(raw_output)
-                    except ValueError:
-                        output = None
-                    if not isinstance(output, dict):
-                        sys.stdout.write(raw_output)
-                        return rc
+                        rc, raw_output = original(args, value, capture=True)
+                        try:
+                            output = json.loads(raw_output)
+                        except ValueError:
+                            output = None
+                        if not isinstance(output, dict):
+                            sys.stdout.write(raw_output)
+                            return rc
                     if rc == 0:
                         try:
                             output["direct_outcome"] = tool.recover_outcomes(args.registration_id)
@@ -148,6 +174,13 @@ def main():
             value = project_snapshot(value)
             if args.command == "register" and requires_audio_authorization(value):
                 raise ValueError("scoped audio authorization requires an online host binding")
+            if args.command == "register":
+                from audio_rework import SCENE as audio_scene
+                if value["scene"] == audio_scene:
+                    from decision_service.project_rules import ProjectRules
+
+                    rules = ProjectRules(json.loads(args.config.read_text(encoding="utf-8")), args.checkpoint)
+                    value = ordinary_audio_history(rules, value) or value
     except ValueError as error:
         parser.error(str(error))
     return original(args, value)
