@@ -38,6 +38,20 @@ python -m decision_service.project_rules --config "$RUN_BINDING" --checkpoint "$
 
 入口沿现有宿主的 `run`。事前 JSON 使用 `{"snapshot":{...},"prepare_comment_id":"原生评论UUID"}`。先查同场景候选，必要时带 `--cursor` 翻到末页。确要把某结果带入新决定时，向登记输入添加响应中的 `source_reference`，程序会在冻结前核精确修订仍可用并嵌入原决定输入。无合适结果时照常继续。取用与实际作用另走后续回执。
 
+### 结果上报来源
+
+常规 `record / flush` 沿用原负责人和原服务身份。启用来源证明时，受管宿主与 Decision Service 为同一项目和原登记服务主体配独立的 `DECISION_OUTCOME_REPORT_ATTESTATION_KEY`，宿主运行时须同步支持接收证明的服务模型。证明签名随首次送出的原观察入库，断线沿同一判定和出箱修订重试。钥匙未配置时普通回传照常；首次入库时只保存实已核实的身份和原件，旧观察继续沿原件查证。
+
+负责人持原 Run 身份回传时，宿主可以直接从冻结的独立审核员及原 `verification` 评论确认核验人。它同时核对原生 Run、核验时点和实际结论。原生上报人另外查证，普通回传无需加评论，有意留上报出处时由实际发帖人沿原线程保存以下结构化原件。批复、催办或审核人签字各有自己的权限。
+
+| 原件 | 证明范围 |
+| --- | --- |
+| `result_report` | 由实际原生上报者发布。绑定 `unit_id`、`artifact_version`、`registration_id`、所见含执行的 `registration_revision`、`execution_comment_id` 和 `verification_comment_id`。核本人时以评论的原作者和同一 Issue Run 为准。 |
+| `result_report_delegation` | 由原登记负责人在具名核验后发布。与上报同一范围，并填 `delegate:{"kind":"agent","id":"代理 UUID"}`。代理本人在原评论里填 `delegation_comment_id`。业务动作批准和独审意见都不赋予代报权。服务传输继续使用原负责人的登记凭证。 |
+| `result_followup` | 由受管 Multica 网关以已绑定的 Dot 原生成员发送。正文使用同一登记、所见修订、工作单元、版、执行原件和 `target_id`，网关的原有幂等 `request_id` 与正文保持一致。核验尚未出现时可省 `verification_comment_id`。实际发布者可在上报原件里附 `dot_followup_comment_id`，宿主核原作者、指向、时点和同一动作后附来源。催办单独发生时不产生上报记录。 |
+
+所有原件沿用 `FANREN-ADR005` 正文标记和原卡树。只证明实际有原件的字段；仅核到独审就展示具名审核者及服务实际入账人，原生上报方式留待核。
+
 ```sh
 ~/.config/decision-service/fanren-cover/run pilot-recall < next-cover.json
 ~/.config/decision-service/fanren-cover/run pilot-register < next-cover.json
