@@ -1,6 +1,7 @@
 """Route a reserved speed slot through the pinned Fanren Windows Job supervisor."""
 
 from contextlib import ExitStack
+import json
 import os
 from pathlib import Path
 import re
@@ -13,6 +14,11 @@ from audio_speed_slots import SITE_KEYS, SpeedSlots, action_key, check_window, s
 SERIAL_SHA = "645b032d80abc1d4109b69b6ca9a0ef43aea5cb4ad7d5df687a905162656a939"
 NONCE = "FANREN_AUDIO_SPEED_NONCE"
 BUDGET = "FANREN_AUDIO_SPEED_BUDGET"
+
+
+def private_voice_reference(unit):
+    generation = json.dumps(unit["generation"], sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    return f'{unit["identity_note"]}/{unit["preset"]}/{unit["language"]}/seed={unit["seed"]}/{generation}'
 
 
 class Supervisor:
@@ -49,7 +55,14 @@ class Supervisor:
         turn = turn[1:]
         original, row = ctx.units[turn], ctx.rows[turn]
         episode_id = episode.SCOPE["episode"]
-        voice = f'{original["identity_note"]}/{original["preset"]}/{original["seed"]}'
+        kind = ticket.get("ticket_kind", "speed_renewal")
+        need(kind in ("speed_renewal", "private_retake"), "unknown supervised audio authority type")
+        if kind == "private_retake":
+            need(scope["segments"] == [scope["line_text"]] and request["adjustment"] == scope.get("retake_instruction"),
+                 "private retake differs from the original slot and fixed instruction")
+            voice = private_voice_reference(original)
+        else:
+            voice = f'{original["identity_note"]}/{original["preset"]}/{original["seed"]}'
         need(voice == request["voice_reference"] and episode.engine.selection(ctx, turn)["character_id"] == original["identity_note"]
              and (scope["episode_id"], scope["transcript_revision"], scope["transcript_sha256"], scope["line_text"]) ==
              (episode_id, episode.SCOPE["text_version"], episode.SCOPE["source_sha256"], original["spoken_text"])
@@ -81,12 +94,21 @@ class Supervisor:
                        window=ticket["window"], action_key=record["action_key"], registration_revision=ticket["registration_revision"])
         base.request_binding = lambda c, key, folder: {
             **base.provenance(c), **c.units[key], "schema": "fanren.speed-supervised-slot.v1", "dispatch": binding,
-            "versions": c.versions, "character_id": original["identity_note"], "purpose": "same_role_speed_renewal",
+            "versions": c.versions, "character_id": original["identity_note"],
+            "purpose": "private_approved_retake" if kind == "private_retake" else "same_role_speed_renewal",
             "method": "generate_custom_voice", "max_generation_calls": 1,
             "output": str(folder / (key + ".wav")),
         }
         serial.GATED, serial.load = (), lambda: job_ctx
         return job_ctx, serial
+
+    def allow_private_execution(self, ticket):
+        if ticket.get("ticket_kind") == "private_retake":
+            policy = self.policy.get("private_approval") or {}
+            issue = self.site["issue_id"]
+            need(issue in policy.get("execution_issues", ())
+                 and ticket["unit_id"] not in policy.get("protected_units", {}).get(issue, ()),
+                 "private retake execution is closed for this original work unit")
 
     def check(self):
         record = self.slots.lookup_execution(self.site)
@@ -133,6 +155,7 @@ class Supervisor:
                 if observed["status"] != "unclaimed":
                     return observed
                 ticket = read_live_ticket()
+                self.allow_private_execution(ticket)
                 claim = {**slot_request(ticket, self.site["registration_id"], self.site["slot_id"]),
                          "execution": execution, "ticket": ticket, "action_key": action_key(self.site)}
                 ctx, serial = self.job_context(profile, claim)
@@ -171,6 +194,7 @@ class Supervisor:
         need(self.policy.get("enable_execution") is True and os.environ.get(NONCE), "worker requires the original supervised parent")
         record = self.slots.lookup_execution(self.site)
         need(record is not None and record.get("job_id") is None, "no outstanding exact native claim for this worker")
+        self.allow_private_execution(record["ticket"])
         _, serial = self.job_context(self.profile(), record)
         original = serial.generate_once
 

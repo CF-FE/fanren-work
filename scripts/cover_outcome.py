@@ -59,19 +59,21 @@ def response(client, method, path, **kwargs):
 
 
 class NativeThread:
-    def __init__(self, pilot, site):
+    def __init__(self, pilot, site, *, load_approval=None):
         cli = Path(os.environ["MULTICA_CLI_PATH"])
         if not cli.is_absolute() or not os.environ.get("MULTICA_TOKEN"):
             raise ValueError("the original Multica Run must supply native credentials")
         self.site = site
         self.native = [str(cli), "--workspace-id", pilot["workspace_id"]]
         self.policy = pilot
+        self.load_approval = load_approval
         base = [*self.native, "issue"]
         issue = self.query([*base, "get", uuid(site.task_id)])
         if (issue["id"], issue["project_id"], issue["workspace_id"]) != (
             site.task_id, site.project_id, site.workspace_id
         ):
             raise ValueError("native Issue is outside the pilot project")
+        self.issue_identifier = issue.get("identifier")
         rows = self.query([*base, "comment", "list", site.task_id, "--thread",
                            uuid(site.origin.parent_comment_id), "--full"])
         if not isinstance(rows, list):
@@ -166,7 +168,8 @@ class NativeThread:
         raise ValueError("native audio relay actor is not currently bound to this project or workspace role")
 
     def check_audio_authorization(self, scope, before, valid_until=None, *, frozen=None, legacy=False):
-        proof = verify_authorization(self, scope, self.policy, before, valid_until, frozen=frozen, legacy=legacy)
+        proof = verify_authorization(self, scope, self.policy, before, valid_until, frozen=frozen, legacy=legacy,
+                                     load_approval=self.load_approval)
         if frozen is not None and proof != frozen:
             raise ValueError("audio authorization origin differs from the frozen proof")
         return proof
@@ -207,6 +210,16 @@ class Pilot:
                     REFERENCES fanren_outcome_units(id)
             )""")
 
+    def thread(self, site):
+        def load_approval(request_id):
+            result = response(self.client, "GET", f"{self.root}/approvals/{request_id}")
+            data = result.get("approval", result)
+            if not isinstance(data, dict):
+                raise ValueError("invalid private audio approval receipt")
+            return data
+
+        return NativeThread(self.policy, site, load_approval=load_approval)
+
     def prepare(self, raw):
         site = Site.model_validate(raw["snapshot"])
         allowed = self.policy
@@ -219,7 +232,7 @@ class Pilot:
                 or site.scene not in (COVER_SCENE, AUDIO_SCENE) or enabled_at is None
                 or instant(site.observed_at) < instant(enabled_at)):
             raise ValueError("only a fresh natural Fanren registration in an enabled scene can use this pilot")
-        thread = NativeThread(allowed, site)
+        thread = self.thread(site)
         comment_id = raw["prepare_comment_id"]
         fields, _ = thread.receipt(comment_id, "prepare", allowed["lead_id"])
         receipt_at = thread.comments[comment_id]["created_at"]
@@ -316,7 +329,7 @@ class Pilot:
         if target is None:
             raise ValueError("audio retake needs its confirmed online target before adoption")
         site = Site.model_validate(snapshot)
-        thread = NativeThread(self.policy, site)
+        thread = self.thread(site)
         references = record["evidence_refs"]
         matches = [cid for cid, item in thread.matching("adoption", self.policy["lead_id"])
                    if thread.reference(cid) in references and item.get("artifact_version") == site.target_version
@@ -339,30 +352,48 @@ class Pilot:
 
     def speed_ticket(self, identifier):
         identifier = uuid(identifier)
-        policy = self.policy.get("audio_speed_renewal")
-        if not policy:
-            return None
         with self.rules.transaction() as conn:
             row = conn.execute("SELECT prepare, snapshot FROM fanren_outcome_units WHERE id=?", (identifier,)).fetchone()
             target = conn.execute("""SELECT receipt FROM fanren_outcome_outbox
                 WHERE id=? AND operation='target' AND receipt IS NOT NULL""", (identifier,)).fetchone()
+            reserved = conn.execute("SELECT origin_ref FROM fanren_audio_authorization_uses WHERE registration_id=?",
+                                    (identifier,)).fetchone()
         preparation = json.loads(row["prepare"]) if row else {}
         proof = preparation.get("audio_authorization")
-        if not proof or proof["role"] != "speed_renewal" or target is None:
+        if not proof or target is None:
             return None
-        renewal = proof["renewal"]
-        if "execution_ticket_source" in policy:
-            selected = policy["execution_ticket_source"]
-            authorized = [renewal["slot_ids"][index] for index in renewal["indexes"]]
-            if (not isinstance(selected, dict)
-                    or (selected.get("registration_id"), selected.get("artifact_sha256"), selected.get("slot_ids")) != (
-                        renewal["source_registration_id"], renewal["artifact_sha256"], authorized)):
+        site = Site.model_validate_json(row["snapshot"])
+        private = proof["role"] == "private_approval"
+        if private:
+            config = self.policy.get("audio_private_approval") or {}
+            bound = proof["scope"]
+            if (site.task_id not in config.get("execution_issues", ())
+                    or site.unit_id in config.get("protected_units", {}).get(site.task_id, ())
+                    or reserved is None or reserved["origin_ref"] != proof["origin"]["ref"]
+                    or bound["segments"] != [bound["line_text"]]
+                    or type(bound["max_generation_per_segment"]) is not int
+                    or bound["max_generation_per_segment"] != 1 or not bound.get("retake_instruction")):
                 return None
+            slot = f"T{bound['segment_id'][1:]}_000_{len(bound['line_text']):03d}"
+            grant_id = stable_id("fanren-private-retake-slot", [*site.identity()[:5], site.target_version, slot])
+            slots = {"ticket_kind": "private_retake", "slot_ids": [slot], "indexes": [0],
+                     "adjustments": {"0": bound["retake_instruction"]}}
+        elif proof["role"] == "speed_renewal" and (policy := self.policy.get("audio_speed_renewal")):
+            slots = proof["renewal"]
+            grant_id = proof["authority_key"]
+            if "execution_ticket_source" in policy:
+                selected = policy["execution_ticket_source"]
+                authorized = [slots["slot_ids"][index] for index in slots["indexes"]]
+                if (not isinstance(selected, dict)
+                        or (selected.get("registration_id"), selected.get("artifact_sha256"), selected.get("slot_ids")) != (
+                            slots["source_registration_id"], slots["artifact_sha256"], authorized)):
+                    return None
+        else:
+            return None
         applied = self.confirmed_registration(identifier)
         application = applied["application"]
         if not application or application["effective_candidate_id"] != "retake-segment" or applied["first_effective_action"]:
             return None
-        site = Site.model_validate_json(row["snapshot"])
         self.check_audio_application(identifier, {"kind": "application", **application})
         frozen = json.loads(target["receipt"])["target"]
         current = self.current(identifier, "/outcome")
@@ -373,8 +404,8 @@ class Pilot:
                 "target_revision": frozen["registration_revision"],
                 "workspace_id": site.workspace_id, "project_id": site.project_id, "issue_id": site.task_id,
                 "thread_id": site.origin.parent_comment_id, "producer_id": preparation["producer_id"],
-                "unit_id": site.unit_id, "artifact_version": site.target_version, "grant_id": proof["authority_key"],
-                "scope": audio_scope(site.facts), **renewal}
+                "unit_id": site.unit_id, "artifact_version": site.target_version, "grant_id": grant_id,
+                "scope": audio_scope(site.facts), **slots}
 
     def recover_outcomes(self, identifier=None):
         if identifier is None:
@@ -506,7 +537,7 @@ class Pilot:
         if used or historical:
             raise ValueError("the original audio approval already belongs to a frozen registration; recover that registration")
 
-    def reserve_audio_proof(self, conn, identifier, proof):
+    def reserve_audio_proof(self, conn, identifier, site, proof):
         origin = proof["origin"]
         key = proof.get("authority_key", origin["ref"])
         refs = {key}
@@ -522,6 +553,18 @@ class Pilot:
                     refs.add(private["original"]["ref"])
         for ref in sorted(refs):
             self.check_audio_authorization_available(conn, ref)
+        private = proof["role"] == "private_approval"
+        if conn.execute("""SELECT 1 FROM fanren_outcome_units
+            WHERE id != ? AND json_extract(snapshot, '$.scene') = ?
+              AND json_extract(snapshot, '$.workspace_id') = ?
+              AND json_extract(snapshot, '$.project_id') = ?
+              AND json_extract(snapshot, '$.task_id') = ?
+              AND json_extract(snapshot, '$.unit_id') = ?
+              AND json_extract(snapshot, '$.target_version') = ?
+              AND (? OR json_extract(prepare, '$.audio_authorization.role') = 'private_approval')""",
+            (identifier, AUDIO_SCENE, site.workspace_id, site.project_id, site.task_id,
+             site.unit_id, site.target_version, private)).fetchone():
+            raise ValueError("the original audio slot already belongs to a frozen registration; recover that registration")
         conn.execute("INSERT INTO fanren_audio_authorization_uses VALUES (?,?)", (key, identifier))
 
     def register(self, raw):
@@ -588,7 +631,7 @@ class Pilot:
                 conn.execute("INSERT INTO fanren_outcome_units VALUES (?,?,?,?)",
                              (identifier, canonical(preparation), canonical(selected), canonical(staged)))
                 if authorization := preparation.get("audio_authorization"):
-                    self.reserve_audio_proof(conn, identifier, authorization)
+                    self.reserve_audio_proof(conn, identifier, site, authorization)
             saved_snapshot = staged
         result = self.rules.register(saved_snapshot)
         if result["route"] != "v2":
@@ -635,7 +678,7 @@ class Pilot:
         with self.rules.transaction() as conn:
             prep, _, snapshot = self.state(conn, identifier)
         site = Site.model_validate(snapshot)
-        thread = NativeThread(self.policy, site)
+        thread = self.thread(site)
         adoption_id, execution_id, verification_id = (raw[key] for key in
             ("adoption_comment_id", "execution_comment_id", "verification_comment_id"))
         adoption, adoption_at = thread.receipt(adoption_id, "adoption", self.policy["lead_id"])

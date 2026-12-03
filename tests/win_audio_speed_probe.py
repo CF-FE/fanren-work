@@ -102,8 +102,8 @@ def isolated_native_authority():
     print(json.dumps(dict(isolated_authority='ok', pinned_original_authorizer=True, rejected=['old run','wrong author','edited receipt'])))
 
 
-def isolated_supervision():
-    from audio_speed_supervisor import Supervisor
+def isolated_supervision(private=False):
+    from audio_speed_supervisor import Supervisor, private_voice_reference
     from audio_speed_slots import action_key
     original_entry = WORK / 'clou121-1106/tools/continue_episode.py'
     issue = '01a22d2f-8464-7f12-a083-6c92e2bb12c9'
@@ -140,6 +140,10 @@ def isolated_supervision():
                       transcript_sha256=episode.SCOPE['source_sha256'], line_text=text, segments=[text],
                       max_generation_per_segment=1,
                       voice_reference=f'{unit["identity_note"]}/{unit["preset"]}/{unit["seed"]}'))
+        if private:
+            ticket["ticket_kind"] = "private_retake"
+            ticket["scope"]["retake_instruction"] = ticket["adjustments"]["0"]
+            ticket["scope"]["voice_reference"] = private_voice_reference(unit)
         original_key = action_key(site)
         seen = []
 
@@ -172,22 +176,40 @@ def isolated_supervision():
                         observation_failures=[])
 
         controls.supervise = fake_job
+        if private:
+            try:
+                sup.submit(execution, lambda: ticket)
+            except ValueError as error:
+                assert "execution is closed" in str(error)
+            else:
+                raise AssertionError("missing native issue permission did not close the private scope")
+            assert not sup.root.exists()
+            policy["private_approval"] = {"execution_issues": [issue]}
+            bad = dict(ticket, adjustments={"0": "Scope drift"})
+            try:
+                sup.submit(execution, lambda: bad)
+            except ValueError as error:
+                assert "fixed instruction" in str(error)
+            else:
+                raise AssertionError("changed instruction was accepted")
+            assert not sup.root.exists()
         first = sup.submit(execution, lambda: ticket)
         assert first['status'] == 'complete', first
         assert first['job_id'] == original_key and first['pid'] == 73 and first['wav_sha256'] and seen == [original_key]
-        reopened = Supervisor(dict(policy, enable_execution=False), site)
+        reopened = Supervisor(dict(policy, enable_execution=False, private_approval={}), site)
         reopened.workspace = WORK
         reopened.profile = sup.profile
         assert reopened.submit(dict(execution, run_id=str(uuid4())), lambda: None) == first
         print(json.dumps(dict(isolated_supervision='ok', dynamic_turn='P025', target_revision=7,
                               requests=1, repeat='readback only', supervisor='original launch/readback, fake Job and PCM',
-                              gpu=False, production=False)))
+                              gpu=False, production=False, private=private)))
 
 
 if __name__ == '__main__':
     if sys.argv[1:] == ['--isolated-supervision']:
         isolated_native_authority()
         isolated_supervision()
+        isolated_supervision(private=True)
     elif len(sys.argv) == 1:
         main()
     else:
