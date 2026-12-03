@@ -8,7 +8,7 @@ import re
 import sys
 from types import SimpleNamespace
 
-from audio_speed_bridge import ENTRY, ERRORS, need, pinned
+from audio_speed_bridge import ENTRY, ERRORS, allow_execution, need, pinned
 from audio_speed_slots import SITE_KEYS, SpeedSlots, action_key, check_window, slot_request
 
 SERIAL_SHA = "645b032d80abc1d4109b69b6ca9a0ef43aea5cb4ad7d5df687a905162656a939"
@@ -102,14 +102,6 @@ class Supervisor:
         serial.GATED, serial.load = (), lambda: job_ctx
         return job_ctx, serial
 
-    def allow_private_execution(self, ticket):
-        if ticket.get("ticket_kind") == "private_retake":
-            policy = self.policy.get("private_approval") or {}
-            issue = self.site["issue_id"]
-            need(issue in policy.get("execution_issues", ())
-                 and ticket["unit_id"] not in policy.get("protected_units", {}).get(issue, ()),
-                 "private retake execution is closed for this original work unit")
-
     def check(self):
         record = self.slots.lookup_execution(self.site)
         result = dict(self.site, action_key=action_key(self.site), status="unclaimed")
@@ -144,7 +136,10 @@ class Supervisor:
         observed = self.check()
         if observed["status"] != "unclaimed":
             return observed
-        need(self.policy.get("enable_execution") is True, "new speed execution tickets are closed on this host")
+        issue = self.site["issue_id"]
+        need(self.policy.get("enable_execution") is True
+             or issue in (self.policy.get("private_approval") or {}).get("execution_issues", ()),
+             "new audio execution tickets are closed on this host")
         with ExitStack() as held:
             profile = self.profile(held)
             controls, core = profile[1].controls, profile[1].core
@@ -155,7 +150,7 @@ class Supervisor:
                 if observed["status"] != "unclaimed":
                     return observed
                 ticket = read_live_ticket()
-                self.allow_private_execution(ticket)
+                allow_execution(self.policy, issue, ticket)
                 claim = {**slot_request(ticket, self.site["registration_id"], self.site["slot_id"]),
                          "execution": execution, "ticket": ticket, "action_key": action_key(self.site)}
                 ctx, serial = self.job_context(profile, claim)
@@ -191,10 +186,10 @@ class Supervisor:
         return result
 
     def worker(self):
-        need(self.policy.get("enable_execution") is True and os.environ.get(NONCE), "worker requires the original supervised parent")
+        need(os.environ.get(NONCE), "worker requires the original supervised parent")
         record = self.slots.lookup_execution(self.site)
         need(record is not None and record.get("job_id") is None, "no outstanding exact native claim for this worker")
-        self.allow_private_execution(record["ticket"])
+        allow_execution(self.policy, self.site["issue_id"], record["ticket"])
         _, serial = self.job_context(self.profile(), record)
         original = serial.generate_once
 

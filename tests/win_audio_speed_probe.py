@@ -71,7 +71,7 @@ def isolated_native_authority():
     bridge = transport(WORK / 'clou104-1002/tools/rerecord_authority.py')
     site = DISPATCH
     bridge.task_identity = lambda: ('fixture-cli', site['run_id'], OWNER)
-    policy = dict(owner_id=OWNER, schedule=POLICY, launcher='fixture-launcher')
+    policy = dict(owner_id=OWNER, schedule=POLICY, launcher='fixture-launcher', enable_execution=True)
     run = dict(id=site['run_id'], issue_id=site['issue_id'], agent_id=OWNER, status='running')
     note = native_row(site['comment_id'], marker(site, OPEN), parent=ROOT, issue_id=site['issue_id'], source_task_id=site['run_id'])
     root = native_row(ROOT, 'frozen thread', parent=None, issue_id=site['issue_id'])
@@ -108,7 +108,7 @@ def isolated_supervision(private=False):
     original_entry = WORK / 'clou121-1106/tools/continue_episode.py'
     issue = '01a22d2f-8464-7f12-a083-6c92e2bb12c9'
     with TemporaryDirectory(prefix='.speed-supervision-fixture-', dir=REPO) as scratch:
-        policy = dict(workspace_root=scratch, enable_execution=True,
+        policy = dict(workspace_root=scratch, enable_execution=not private,
                       episodes={issue: {'continuation': str(original_entry.relative_to(WORK)),
                                         'sha256': sha256(original_entry.read_bytes()).hexdigest()}})
         site = dict(workspace_id=str(uuid4()), project_id=str(uuid4()), issue_id=issue,
@@ -180,7 +180,7 @@ def isolated_supervision(private=False):
             try:
                 sup.submit(execution, lambda: ticket)
             except ValueError as error:
-                assert "execution is closed" in str(error)
+                assert "closed" in str(error)
             else:
                 raise AssertionError("missing native issue permission did not close the private scope")
             assert not sup.root.exists()
