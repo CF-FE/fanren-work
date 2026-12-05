@@ -34,8 +34,8 @@ def normalize_standard(standard):
     for key in fields[2:]:
         _positive(normalized[key], key)
     detector = standard.get("detector")
-    if not isinstance(detector, dict) or detector.get("kind") not in ("sample_peak", "frame_rms"):
-        raise ValueError("detector.kind must be sample_peak or frame_rms")
+    if not isinstance(detector, dict) or detector.get("kind") not in ("sample_peak", "frame_peak", "frame_rms"):
+        raise ValueError("detector.kind must be sample_peak, frame_peak, or frame_rms")
     raw_threshold = detector.get("threshold_pcm16")
     if (type(raw_threshold) not in (str, int)
             or not re.fullmatch(r"[0-9]{1,5}(\.[0-9]{1,9})?", str(raw_threshold))):
@@ -48,7 +48,7 @@ def normalize_standard(standard):
     if not isinstance(label, str) or not label.strip():
         raise ValueError("detector.method must be a nonempty identifier")
     config = {"kind": kind, "method": label, "threshold_pcm16": str(raw_threshold)}
-    if kind == "frame_rms":
+    if kind != "sample_peak":
         config["window_ms"] = _positive(detector.get("window_ms"), "window_ms")
     normalized["detector"] = config
     return normalized
@@ -113,10 +113,15 @@ def _effective_range(samples, rate, detector):
     if not step or remainder:
         raise ValueError("window_ms must represent a whole number of frames at the WAV sample rate")
     threshold_squared = threshold * threshold
+    use_peak = detector["kind"] == "frame_peak"
     first, last = None, 0
     for index in range(0, len(samples), step):
         window = samples[index:index + step]
-        if sum(value * value for value in window) > threshold_squared * len(window):
+        if use_peak:
+            active = max(map(abs, window)) > threshold
+        else:
+            active = sum(value * value for value in window) > threshold_squared * len(window)
+        if active:
             if first is None:
                 first = index
             last = index + len(window)

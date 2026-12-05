@@ -6,7 +6,7 @@
 
 候选原音或修后有效时长取自实际 WAV 的有效帧及采样率。以同一单位数除以有效时长，得到该候选的语速。达标所容许的最长有效时长为单位数除以（参考单位数／参考有效时长 × 最低比率）。
 
-- 参考和候选用同一冻结测量口径。明确用逐样本峰值或按窗 RMS 检测，保存实际 PCM 阈值与窗长。保留句内停连，低电平区用来定位可听查的剪点。
+- 参考和候选用同一冻结测量口径。明确用逐样本峰值、按窗峰值或按窗 RMS 检测，保存实际 PCM 阈值与窗长。保留句内停连，低电平区用来定位可听查的剪点。
 - 同槽分别保留原音和修后 WAV 的 SHA-256、有效帧、采样率、语速比例。保留冻结稿单位数，并标明本次是按文本估算，还是已按同版实听核对发音。疑似跳读、重复或转写分歧时补同版词句证据。
 - 返工先比较达标所需净缩短量和已经听证可收短的停顿。能修时只改副本，复核字头、尾音和接缝。需要再录时，定位最慢的具体词位，沿原许可核范围和余额。
 
@@ -33,6 +33,6 @@ python dialogue_pace.py eligible --snapshot SNAPSHOT.json
 
 按当前项目标准复核时，`--policy` 取[凡人项目的同源配置](https://github.com/CF-FE/fanren-work/blob/main/workflows/pace/project-policy.json)或各项目自己的配置，覆盖本轮硬下限。候选达硬下限且偏离目标区间时，回执标明需连听相邻对白。复核沿冻结参考音和检测口径，保存新测量回执。历史用途可直接传入当时的冻结标准。
 
-`scripts/audio_pace.py` 提供两项通用判断。项目适配把原始和修后 WAV 各自交给 `measure_wav`，传入已冻结的 `standard`、`frozen_units` 与已有听证时的 `verified_units`。当前测量支持单声道 PCM16 WAV。标准包含 `unit`、`reference_id`、`reference_units`、`reference_effective_frames`、`reference_sample_rate_hz`、`minimum_ratio_bps` 与 `detector`。检测类型使用 `sample_peak` 或 `frame_rms`，二者均传真实的 `threshold_pcm16`，后者另传 `window_ms`。输出的 `count_basis` 记录文本估算或同版核实，`actual_ratio_bps` 用于显示，最低比率的判定在此之前比较精确值。
+`scripts/audio_pace.py` 提供两项通用判断。项目适配把原始和修后 WAV 各自交给 `measure_wav`，传入已冻结的 `standard`、`frozen_units` 与已有听证时的 `verified_units`。当前测量支持单声道 PCM16 WAV。标准包含 `unit`、`reference_id`、`reference_units`、`reference_effective_frames`、`reference_sample_rate_hz`、`minimum_ratio_bps` 与 `detector`。检测类型为 `sample_peak`、`frame_peak` 或 `frame_rms`，均需传真实的 `threshold_pcm16`，窗口检测还需传 `window_ms`。`frame_peak` 以每窗最大绝对值判定是否超过阈值，从首个到末个达到条件的窗口取有效时长，保留窗口内及窗口间停顿，末窗以文件末帧为限。输出的 `count_basis` 记录文本估算或同版核实，`actual_ratio_bps` 用于显示，最低比率的判定在此之前比较精确值。
 
 适配用 `eligible_slots` 对照冻结计划、当前可领槽、按组首件、测量、采用及词句回执。冻结计划以 `representative_candidate` 标记符合条件的完整话轮，可显式指定其中一条作为代表句。查领和实际领取都核可领范围，实际领取时在原生锁内重查。测量和放行结果只能收窄原生产入口的可领范围。负责人在写入听审证据前，核原卡审核人、原评论、原始或修后版本和 WAV 摘要，沿当前项目的采用权限办理。已有生成产物继续以原恢复账为准。
