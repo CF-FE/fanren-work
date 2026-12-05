@@ -8,9 +8,38 @@ import wave
 
 
 ENTRY = Path(__file__).resolve().parents[1] / "scripts" / "dialogue_pace.py"
+POLICY = ENTRY.parents[1] / "workflows" / "pace" / "project-policy.json"
 
 
 class DialoguePaceCliTest(unittest.TestCase):
+    def test_current_policy_rechecks_a_legacy_standard_without_changing_it(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            standard = dict(unit="han_character", reference_id="frozen-reference",
+                            reference_units=4, reference_effective_frames=8000,
+                            reference_sample_rate_hz=8000, minimum_ratio_bps=9000,
+                            detector=dict(kind="sample_peak", threshold_pcm16=184))
+            frozen = root / "standard.json"
+            frozen.write_text(json.dumps(standard), encoding="utf-8")
+            audio = root / "voice.wav"
+            command = [sys.executable, "-I", "-B", str(ENTRY), "measure", "--standard", str(frozen),
+                       "--wav", str(audio), "--units", "4"]
+            for frames, expected in ((10000, "meets_minimum"), (10001, "below_minimum")):
+                with self.subTest(frames=frames), wave.open(str(audio), "wb") as output:
+                    output.setparams((1, 2, 8000, 0, "NONE", "PCM"))
+                    output.writeframes(b"\x00\x04" * frames)
+                result = json.loads(subprocess.check_output([*command, "--policy", str(POLICY)]))
+                self.assertEqual(result["standard"], {**standard, "minimum_ratio_bps": 8000,
+                                                       "detector": {"kind": "sample_peak", "method": "sample_peak",
+                                                                    "threshold_pcm16": "184"}})
+                self.assertEqual(result["status"], expected)
+                self.assertEqual(result["adjacent_listening_required"], expected == "meets_minimum")
+                original = json.loads(subprocess.check_output(command))
+                self.assertEqual((original["status"], original["standard"]["minimum_ratio_bps"]),
+                                 ("below_minimum", 9000))
+                self.assertEqual(original["artifact_sha256"], result["artifact_sha256"])
+            self.assertEqual(json.loads(frozen.read_text()), standard)
+
     def test_external_workspace_supplies_its_own_rate_unit_and_threshold(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)

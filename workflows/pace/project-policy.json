@@ -1,0 +1,5 @@
+{
+  "minimum_ratio_bps": 8000,
+  "target_minimum_ratio_bps": 9500,
+  "target_maximum_ratio_bps": 10500
+}

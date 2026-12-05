@@ -8,6 +8,7 @@ import sys
 # Allow the same sibling module to be found with the host's isolated Python (-I).
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audio_pace import eligible_slots, measure_wav
+from audio_pace_policy import apply_policy, load_policy, with_listening_requirement
 
 
 def read_object(path):
@@ -22,6 +23,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     measure = commands.add_parser("measure", help="measure one version of a WAV")
     measure.add_argument("--standard", type=Path, required=True)
+    measure.add_argument("--policy", type=Path, help="current project pace policy for a fresh measurement")
     measure.add_argument("--wav", type=Path, required=True)
     measure.add_argument("--units", type=int, required=True, help="unit count in the frozen text")
     measure.add_argument("--verified-units", type=int, help="independently established count for this WAV")
@@ -30,8 +32,14 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "measure":
-            result = measure_wav(args.wav, standard=read_object(args.standard),
+            standard = read_object(args.standard)
+            policy = load_policy(args.policy) if args.policy else None
+            if policy is not None:
+                standard = apply_policy(standard, policy)
+            result = measure_wav(args.wav, standard=standard,
                                  frozen_units=args.units, verified_units=args.verified_units)
+            if policy is not None:
+                result = with_listening_requirement(result, policy)
         else:
             snapshot = read_object(args.snapshot)
             for field in ("plan", "ready_ids"):
