@@ -25,10 +25,13 @@
 ```sh
 python dialogue_pace.py measure --standard STD.json --wav CANDIDATE.wav --units N
 python dialogue_pace.py measure --standard STD.json --wav CANDIDATE.wav --units N --verified-units N
+python dialogue_pace.py measure --standard STD.json --policy PROJECT-POLICY.json --wav CANDIDATE.wav --units N
 python dialogue_pace.py eligible --snapshot SNAPSHOT.json
 ```
 
 `--units` 传冻结稿单位数。只有同版实际发音已核对时才加 `--verified-units`，数值取实际发音单位数。放行快照包含 `plan`、`ready_ids`、`first_by_group`、`receipts` 和 `standard`，需要指定代表句时另传 `representatives`。实际领取由项目的生产入口按原授权和恢复账办理。
+
+按当前项目标准复核时，`--policy` 取[凡人项目的同源配置](https://github.com/CF-FE/fanren-work/blob/main/workflows/pace/project-policy.json)或各项目自己的配置，覆盖本轮硬下限。候选达硬下限且偏离目标区间时，回执标明需连听相邻对白。复核沿冻结参考音和检测口径，保存新测量回执。历史用途可直接传入当时的冻结标准。
 
 `scripts/audio_pace.py` 提供两项通用判断。项目适配把原始和修后 WAV 各自交给 `measure_wav`，传入已冻结的 `standard`、`frozen_units` 与已有听证时的 `verified_units`。当前测量支持单声道 PCM16 WAV。标准包含 `unit`、`reference_id`、`reference_units`、`reference_effective_frames`、`reference_sample_rate_hz`、`minimum_ratio_bps` 与 `detector`。检测类型使用 `sample_peak` 或 `frame_rms`，二者均传真实的 `threshold_pcm16`，后者另传 `window_ms`。输出的 `count_basis` 记录文本估算或同版核实，`actual_ratio_bps` 用于显示，最低比率的判定在此之前比较精确值。
 

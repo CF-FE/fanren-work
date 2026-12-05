@@ -55,7 +55,7 @@ v2 仍共用五个实际输入，整份 annotation 和语义 review 在选段前
 
 凡人项目负责人用当集原生领槽入口办理首件、代表句和续制。冻结计划绑定本集已认可的参考音、计字依据、检测口径、正常对白底线与各角色声线。生成后查实际可领范围、原音与修后实测、词句完整性。通用测量及放行规则见[对白语速测量与批量放行](references/dialogue-pace.md)。
 
-第十一篇已有以发音字计数、正常对白达到参考语速 90% 的签认。若该集冻结参考为 47 字／10.95 秒，28 字的原音最长有效时长约 7.25 秒。按本集原回执核参考版本和检测方法。CustomVoice 的 `instruct` 结合句意写重音、快接、换气和收尾。剧情确需慢读时，按原审批绑定话轮、候选 WAV 和采用范围。
+凡人正常对白的新批次和当前复核，统一读取[项目语速配置](https://github.com/CF-FE/fanren-work/blob/main/workflows/pace/project-policy.json)。独审在已发布的 `dialogue_pace.py measure` 显式传入 `--policy`，配角生产入口自动读同源配置。按本集原回执核参考版本、计字和检测方法。同版听审覆盖原词、原声线和接缝，候选达到硬下限且偏离目标区间时再连听相邻对白。CustomVoice 的 `instruct` 结合句意写重音、快接、换气和收尾。剧情确需慢读时，按原审批绑定话轮、候选 WAV 和采用范围。
 
 启用语速控制的普通批次，沿 win-work 已发布的 `fanren_cast_pace.py` 入口生产，使用原卡登记的冻结 profile 和现有 Python 运行时。首件用 `first resume`，续制用 `continue resume`。以回执中 `pace_gate.eligible_slot_ids` 核实当前可领范围，`groups` 查看等待原因，`measurements` 查看候选实测。只有原计划在本次 Run 可领的话轮才进入对应阶段的 `run`。
 

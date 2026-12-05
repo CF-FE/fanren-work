@@ -18,6 +18,7 @@ from zipfile import BadZipFile, ZipFile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audio_pace import measure_wav
 from audio_pace_entry import guarded_dispatch, narrow
+from audio_pace_policy import apply_policy, load_policy, with_listening_requirement
 
 
 def load_json(path):
@@ -52,11 +53,12 @@ def frozen_units(unit):
 class CastPace:
     """Read pace evidence from the established cast book and hash-bound reviews."""
 
-    def __init__(self, profile, native, phase):
+    def __init__(self, profile, native, phase, policy):
         self.profile = profile
         self.native = native
         self.phase = phase
-        self.standard = profile["speed_standard"]
+        self.policy = policy
+        self.standard = apply_policy(profile["speed_standard"], self.policy)
 
     def reviewed(self, sid, variant, digest, total):
         path = self.profile.get("review_evidence_file")
@@ -92,7 +94,7 @@ class CastPace:
                               verified_units=verified)
         if row["artifact_sha256"] != digest:
             raise ValueError(f"{sid} WAV changed after native reconciliation")
-        return row, status
+        return with_listening_requirement(row, self.policy), status
 
     def snapshot(self, ctx, complete, holds):
         representative_candidates = set(self.profile.get("representative_candidates", []))
@@ -138,7 +140,7 @@ class CastPace:
             view = narrow(report["verified_complete"], snapshot)
             allowed = set(view["eligible_slot_ids"])
             report["plan"] = [row for row in report["plan"] if slot_id(row) in allowed]
-            report["pace_gate"] = {**view, "measurements": snapshot["receipts"]}
+            report["pace_gate"] = {**view, "policy": self.policy, "measurements": snapshot["receipts"]}
             if report["state"] == "READY":
                 selected = slot_id(ctx.units[turn]) if turn else None
                 if (selected is not None and selected not in allowed) or not report["plan"]:
@@ -177,8 +179,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         profile = load_json(args.profile)
+        script_dir = Path(__file__).resolve().parent
+        source_policy = script_dir.parent / "workflows" / "pace" / "project-policy.json"
+        policy = load_policy(source_policy if source_policy.is_file() else script_dir / "project-policy.json")
         native = pinned_entry(profile, args.phase)
-        cast = CastPace(profile, native, args.phase)
+        cast = CastPace(profile, native, args.phase, policy)
         code, report = cast.execute([args.mode, *args.args])
         print(json.dumps(report, ensure_ascii=True))
         return code
