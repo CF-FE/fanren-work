@@ -71,6 +71,20 @@ class PaceMeasurementTest(unittest.TestCase):
         self.assertEqual(basis_points(9, 2000, 2000, 10, 1000, 1000), 9000)
         self.assertLess(basis_points(9, 2001, 2000, 10, 1000, 1000), 9000)
 
+    def test_window_peak_uses_absolute_peak_and_retains_window_boundaries(self):
+        detector = {"kind": "frame_peak", "window_ms": 10, "threshold_pcm16": "327.68"}
+        spec = standard("han_character", 8000, detector)
+        with TemporaryDirectory() as folder:
+            wav = Path(folder) / "dialogue.wav"
+            save_wave(wav, [327] * 10 + [0] * 9 + [-328] + [0] * 10 + [600] * 10 + [0, 0, 350, 0])
+            measured = measure_wav(wav, standard=spec, frozen_units=1)
+            rms = measure_wav(wav, standard={**spec, "detector": {**detector, "kind": "frame_rms"}},
+                              frozen_units=1)
+        self.assertEqual((measured["start_frame"], measured["end_frame"], measured["effective_frames"]),
+                         (10, 44, 34))
+        self.assertEqual((rms["start_frame"], rms["end_frame"], rms["effective_frames"]), (30, 40, 10))
+        self.assertEqual(measured["standard"]["detector"], {**detector, "method": "frame_peak"})
+
 
 class PaceReleaseTest(unittest.TestCase):
     def setUp(self):
