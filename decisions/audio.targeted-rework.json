@@ -1,0 +1,24 @@
+{
+  "scene": "audio.targeted-rework",
+  "required": [
+    {"id": "native-episode", "field": "episode_id"},
+    {"id": "native-segment", "field": "segment_id"},
+    {"id": "frozen-transcript", "field": "transcript_revision"},
+    {"id": "verbatim-line", "field": "line_text"},
+    {"id": "same-character-voice", "field": "voice_reference"},
+    {"id": "original-defect", "field": "defect_ref"},
+    {"id": "original-action-authorization", "field": "action_authorization_ref"},
+    {"id": "confirmed-defect", "field": "defect_confirmed"},
+    {"id": "verified-slot-boundary", "field": "scope_verified", "equals": true},
+    {"id": "check-action-authority", "field": "action_authorized"}
+  ],
+  "exclude": [
+    {"id": "unconfirmed-defect", "candidate_id": "retake-segment", "when": {"field": "defect_confirmed", "equals": false}},
+    {"id": "unapproved-action", "candidate_id": "retake-segment", "when": {"field": "action_authorized", "equals": false}}
+  ],
+  "preferences": [
+    "Repair only the frozen native segment and retain unaffected accepted audio.",
+    "Keep the approved frozen words and same character voice. Hold for a qualified listener if the exact repair remains unverified.",
+    "If the current independent result proves that the executed artifact missed its frozen speech-speed target, preserve the same action and transcript and use one new attempt for each verified slow segment. Preserve a passing segment and require a new measured adjustment. An unconfirmed job or a different quality failure has no speech-speed renewal."
+  ]
+}

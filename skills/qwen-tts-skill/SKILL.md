@@ -5,7 +5,7 @@ description: 为凡人演义说书二创项目维护外置角色声线与旁白�
 
 # 凡人演义 Qwen 说书
 
-只处理凡人项目的Qwen执行适配。维护位置为 Library `/内容创作/凡人说书二创项目/04_风格Skill/qwen-tts-skill`。当前可制作哪部作品／篇章、哪些集、在哪个环境执行，由该任务唯一接手入口及实际用户授权决定；本skill不签发制作许可，也不要求操作Mac。下文未带篇章前缀的01—17、v5—v7迁移、旧Mac readiness和旧配置版本均为历史实现／验证案例，不是当前待执行清单。生产前核当集原生入口、冻结配置及实际环境，不把旧命令模板原样运行到新篇。新小说须另建适配，不能直接套本项目人物和声音。
+只处理凡人项目的Qwen执行适配。本项目共用执行说明按仓库版本维护，并同步到 Multica 已挂载的同名 Skill。历史来源可沿 Library `/内容创作/凡人说书二创项目/04_风格Skill/qwen-tts-skill` 查原件。当前可制作哪部作品／篇章、哪些集、在哪个环境执行，由该任务唯一接手入口及实际用户授权决定；本skill不签发制作许可，也不要求操作Mac。下文未带篇章前缀的01—17、v5—v7迁移、旧Mac readiness和旧配置版本均为历史实现／验证案例，不是当前待执行清单。生产前核当集原生入口、冻结配置及实际环境，不把旧命令模板原样运行到新篇。新小说须另建适配，不能直接套本项目人物和声音。
 
 ## 输入与声线
 
@@ -50,6 +50,22 @@ v2 仍共用五个实际输入，整份 annotation 和语义 review 在选段前
 冻结 source 原文及历史，逐段或子段必须来自精确字符切片并保留来源和哈希，不改字词、标点或称谓来让校验通过。原音频只读，新产物不得覆盖历史。缓存覆盖文本、角色有效配置、模型、指令、DSP、参考音频与逐字稿哈希；相关变化须失效。一个批次复用模型和 clone prompt。失败即停止受影响运行、记录原因并保持其失败／未知状态；独立且不依赖该失败的工作可继续。不得跳过缺失段发布成品，恢复按下文精确缺失流程。
 
 句内保持连贯，句号保留模型自然短停。只在句末拼接处测量两侧静音之和：不足约 250 ms 才补差额至约 300 ms；不机械给所有句号或角色切换加静音。真实音频、实测 frame 时间轴、整句 SRT、导入 ASR 与人耳听审的区别见 [subtitle-validation.md](references/subtitle-validation.md)。禁止按字数捏造词级时码。
+
+## 对白语速与批量放行
+
+凡人项目负责人用当集原生领槽入口办理首件、代表句和续制。冻结计划绑定本集已认可的参考音、计字依据、检测口径、正常对白底线与各角色声线。生成后查实际可领范围、原音与修后实测、词句完整性。通用测量及放行规则见[对白语速测量与批量放行](references/dialogue-pace.md)。
+
+凡人正常对白的新批次和当前复核，统一读取[项目语速配置](https://github.com/CF-FE/fanren-work/blob/main/workflows/pace/project-policy.json)。独审在已发布的 `dialogue_pace.py measure` 显式传入 `--policy`，配角生产入口自动读同源配置。按本集原回执核参考版本、计字和检测方法。同版听审覆盖原词、原声线和接缝，候选达到硬下限且偏离目标区间时再连听相邻对白。CustomVoice 的 `instruct` 结合句意写重音、快接、换气和收尾。剧情确需慢读时，按原审批绑定话轮、候选 WAV 和采用范围。
+
+启用语速控制的普通批次，沿 win-work 已发布的 `fanren_cast_pace.py` 入口生产，使用原卡登记的冻结 profile 和现有 Python 运行时。首件用 `first resume`，续制用 `continue resume`。以回执中 `pace_gate.eligible_slot_ids` 核实当前可领范围，`groups` 查看等待原因，`measurements` 查看候选实测。只有原计划在本次 Run 可领的话轮才进入对应阶段的 `run`。
+
+```powershell
+$entry = 'D:\fanren-workspace\audio-speed-runtime\pace-v1\fanren_cast_pace.py'
+& $ttsPython -I -B -X utf8 $entry --profile $paceConfig continue resume
+& $ttsPython -I -B -X utf8 $entry --profile $paceConfig continue run $turn $runId
+```
+
+命令中的 `$ttsPython`、`$paceConfig`、`$turn` 和 `$runId` 取当集获准运行时、冻结配置、回执可领话轮和本次已授权 Run。新集接入时由维护者按原交接绑定所用原生入口和项目标准。历史回放只读原产物与已认领记录。
 
 ## 验证与边界
 

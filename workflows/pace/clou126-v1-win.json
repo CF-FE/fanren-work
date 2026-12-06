@@ -1,0 +1,36 @@
+{
+  "scope": {
+    "issue_id": "01a22d2f-94f1-7ecb-9ff7-572fa1db5d92",
+    "text_version": "v1",
+    "reading_list_sha256": "f841faf583f3695fc7312bd5b0f2e4efcc8ff88025793dfd56d66268779b4f3f"
+  },
+  "first": {
+    "path": "D:/fanren-workspace/clou126-1111/tools/cast_first.py",
+    "sha256": "7bc0e7ef6ca05d51c8599aefc3e2a360e6a2e3b18aee629fc5f89a105b8c64f0"
+  },
+  "continue": {
+    "path": "D:/fanren-workspace/clou126-1111/tools/cast_continue.py",
+    "sha256": "92df3b745b9e60a631223ab3c7bbad9865ad6dd42d92a2e6c002538332077760"
+  },
+  "speed_standard": {
+    "unit": "han_character",
+    "reference_id": "CLOU-126 11-11 v1 47 characters per 10.95 seconds",
+    "reference_units": 47,
+    "reference_effective_frames": 262800,
+    "reference_sample_rate_hz": 24000,
+    "minimum_ratio_bps": 9000,
+    "detector": {
+      "kind": "sample_peak",
+      "threshold_pcm16": "184"
+    }
+  },
+  "representative_candidates": [
+    "T022_000_028",
+    "T041_000_027"
+  ],
+  "representatives": {
+    "CLOU113-LONG-ANCESTOR": "T022_000_028",
+    "CLOU126-HEIPAO-ELDER": "T041_000_027"
+  },
+  "review_evidence_file": "D:/fanren-workspace/clou126-1111/tools/pace-reviewed-v1.json"
+}

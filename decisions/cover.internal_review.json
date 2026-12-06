@@ -1,0 +1,20 @@
+{
+  "scene": "cover.internal_review",
+  "required": [
+    {"id": "approved-source", "field": "source_binding_verified", "equals": true},
+    {"id": "original-version", "field": "original_version", "equals_field": "target_version"},
+    {"id": "sample-version", "field": "sample_version", "equals_field": "target_version"},
+    {"id": "actual-160px", "field": "sample_px", "equals": 160},
+    {"id": "same-source-proof", "field": "same_source_verified", "equals": true},
+    {"id": "independent-review", "field": "independent_review_verified", "equals": true},
+    {"id": "series-reference", "field": "series_reference_verified", "equals": true},
+    {"id": "mandatory-check-outcome", "field": "mandatory_checks_pass"}
+  ],
+  "exclude": [
+    {"id": "known-mandatory-failure", "candidate_id": "adopt", "when": {"field": "mandatory_checks_pass", "equals": false}}
+  ],
+  "preferences": [
+    "For a repair, preserve each part already checked and change only the affected layer or scene.",
+    "Check story and character against the approved source and compare layout against the visual direction and reference scope recorded for the episode. Technical review, internal adoption, and publication each require their own original evidence."
+  ]
+}

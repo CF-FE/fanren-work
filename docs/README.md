@@ -1,6 +1,6 @@
 # 教程与操作说明
 
-- [凡人项目创作资料与使用顺序](production-reference-guide.md) — 封面风格、台本、角色配音、可复用资料及访问边界。
+- [凡人项目创作资料与使用顺序](production-reference-guide.md) — 封面、台本、角色配音及访问边界。凡人封面依[制作流程与验收规范](../skills/fanren-yanyi-storytelling/references/15-series-cover-consistency.md)办理，可按需查[封面案例](../assets/covers/)。
 - [Windows 小显存 Qwen-TTS：环境重建准备指南](audio-environment-windows-int4.md) — 前置条件、模型规格、隔离依赖、完整 92 包核验及模型/参考准备。
 - [依赖验证器](tools/verify_environment.py)与[回归检查](tools/test_verify_environment.py)仅使用标准库，不导入生产模型。
 
