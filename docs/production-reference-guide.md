@@ -4,11 +4,11 @@
 
 ## 单集封面
 
-[制作流程与验收规范](../skills/fanren-yanyi-storytelling/references/15-series-cover-consistency.md)规定从选镜、制作到验收的步骤。[封面案例](../assets/covers/)和[项目参考](../skills/fanren-yanyi-storytelling/references/fanren-cover-references.md)提供可选成图、技法和反例。
+[制作流程与验收规范](../skills/fanren-yanyi-storytelling/references/15-series-cover-consistency.md)规定从选镜、制作到验收的步骤。[固定文字版式](../skills/fanren-yanyi-storytelling/references/series-cover-fixed-layout.md)提供 1:1 画布坐标、样板、题长调整及单集例外。[封面案例](../assets/covers/)和[项目参考](../skills/fanren-yanyi-storytelling/references/fanren-cover-references.md)提供可选成图、技法和反例。
 
 1. **定内容和展示目标。** 读本集冻结台本与获准章段，写清所画瞬间的角色形态、动作和关系，判断观众在缩图至少要认出什么。角色文字考据和已采用人物参照各按实际范围使用。
 2. **定本篇方向和本集变化。** 按任务选实际参考，在原卡记图号、版本及参考用途。有适用的已采用成品时，可对照其中的字形、版式或角色画法。要调整整篇方向，先以同一剧情和文案比较方向样张，再按已确认的范围扩批。
-3. **按同版分项复核。** 质检先看 160px 遮题图并留独立首读原话，再核带字小图和高清。逐项记录剧情可读性、装帧和人物形象的证据及差异。采用决定由负责人沿原卡办理。
+3. **按同版分项验图并核证。** 设计师直接看同版 160px 带字图和高清，留下具名结论。安排遮题首读时，另留原话与查看条件。质量团队核版本、原件、覆盖范围和结论，项目负责人沿原卡核收。
 
 ## 真人听审与放行
 
