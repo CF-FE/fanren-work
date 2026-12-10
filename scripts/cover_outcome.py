@@ -77,11 +77,14 @@ class NativeThread:
         ):
             raise ValueError("native Issue is outside the pilot project")
         self.issue_identifier = issue.get("identifier")
-        rows = self.query([*base, "comment", "list", site.task_id, "--thread",
-                           uuid(site.origin.parent_comment_id), "--full"])
+        self.comments = self.read_comments(site.origin.parent_comment_id)
+
+    def read_comments(self, parent_id):
+        rows = self.query([*self.native, "issue", "comment", "list", self.site.task_id,
+                           "--thread", uuid(parent_id), "--full"])
         if not isinstance(rows, list):
-            raise ValueError("invalid original thread response")
-        self.comments = {row["id"]: row for row in rows if row["issue_id"] == site.task_id}
+            raise ValueError("invalid native thread response")
+        return {row["id"]: row for row in rows if row["issue_id"] == self.site.task_id}
 
     @staticmethod
     def query(command):
@@ -722,6 +725,9 @@ class Pilot:
                 **{key: {field: value for field, value in authorization[key].items()
                          if field not in ("raw_text", "attestation")} for key in ("origin", "poster")},
             }
+            origin = output["audio_authorization"]["origin"]
+            if "proposal" in origin:
+                origin["proposal"] = {field: value for field, value in origin["proposal"].items() if field != "raw_text"}
             if attestation := authorization["origin"].get("attestation"):
                 output["audio_authorization"]["attestation_ref"] = attestation["ref"]
             if authorization["role"] == "speed_renewal":
