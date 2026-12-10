@@ -190,9 +190,21 @@ def test_private_ticket_requires_opt_in_exact_adoption_and_live_approval(prepare
     fixture.policy["audio_private_approval"]["execution_issues"] = [native.I]
     ticket = readonly.speed_ticket(identifier)
     assert ticket["ticket_kind"] == "private_retake"
+    assert ticket["approval_request_id"] == REQUEST
     assert ticket["scope"]["retake_instruction"] == ticket["adjustments"]["0"] == instruction
     assert ticket["slot_ids"] == [f"T023_000_{len(GRANT['line_text']):03d}"]
     assert readonly.speed_ticket(identifier) == ticket
+    import audio_exact_policy
+    exact = dict(project_id=ticket["project_id"], workspace_id=ticket["workspace_id"],
+                 issue_id=native.I, approval_request_id=REQUEST, slot_id=ticket["slot_ids"][0],
+                 artifact_version=ticket["artifact_version"], limit=1)
+    fixture.policy["audio_private_approval"].update(execution_issues=[], exact_policy_file="isolated")
+    monkeypatch.setattr(audio_exact_policy, "load_spec", lambda path: exact)
+    monkeypatch.setattr(audio_exact_policy, "state", lambda spec: ("published", 2))
+    assert readonly.speed_ticket(identifier) == ticket
+    monkeypatch.setitem(exact, "approval_request_id", "different-approval")
+    assert readonly.speed_ticket(identifier) is None
+    monkeypatch.setitem(exact, "approval_request_id", REQUEST)
     revoke = native.uid(91)
     fixture.rows[revoke] = native.row(revoke, native.OWNER,
         dict(kind="authorization", state="revoked", approval_ref=REPLY), kind="member", when=native.AFTER)

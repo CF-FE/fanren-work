@@ -118,6 +118,16 @@ python3 -I -B -X utf8 "$BRIDGE" mac check "$ISSUE" "$REGISTRATION" "$TARGET_REV"
 
 `probe` 复用已知主机与原 nonce 帧，不读票、不建账、不竞争 GPU0。`check` 不取新票：`complete` 含原 Job 动作键、PID、终态/请求/WAV 摘要；`reconcile` 保留原 `request.json` / `run.json` / WAV，查原动作，不重投；`unclaimed` 只说明通用检查点未见该槽，不检查专用二轮或表示可以提交。新票未启用时不得执行下一步。放行后，原负责人从同一活跃 Run 向冻结线程用原生评论添加单行 `FANREN-AUDIO-SPEED-V1 <登记UUID> r<目标修订> <原槽ID> <实际RunUUID> <正式交窗评论UUID>`；将该评论 UUID 给 `mac run "$ISSUE" "$REGISTRATION" "$TARGET_REV" "$SLOT" "$DISPATCH_COMMENT"`。Win 在原 GPU0 互斥下读票、按当前资源准入，先持久记录同一动作键再进原 Job 监督器；窗口在领槽、启动 worker 和真实调用前均核到期。断线先 `check` 同登记同槽，不复用过期授权。停发时关闭两端 `enable_execution` 和原新票政策绑定，留通用 `audio-speed-state` 和旧账；只读 `check` 继续可用。
 
+### 运维岗位的单票发布与撤销
+
+出票端和桥的私批配置可通过 `exact_policy_file` 绑定一个原批准、原卡、槽、候选版本和一次上限。该卡启用精确规则后优先核这组字段。出票仍需已冻结且已采用的登记和实时有效的原批准；实际执行继续使用原负责人 Run、调度窗及监督器的认领账。运维发布的是策略。
+
+Mac 队长和 Win 成员各有一条固定的原卡策略备注。管理客户端核对当前小队任命、备注归属和实际编辑 Run，用原生修订号更新同一条备注。本人在该卡的 Run 中执行 `status`、`publish`、`revoke` 或 `check --slot <原槽> --version <候选版本>`。Mac 客户端位于登记器的 `ops-single-ticket/audio_exact_policy.py`。Win 客户端位于 `C:\Program Files\MulticaOps-P005\audio_exact_policy.py`，使用现有 Python 3 以 `-I -B` 运行。两岗以自身任务环境行权，令牌和 Win 岗位密钥只经现有受管环境注入。
+
+Win 成员更新本岗备注后，客户端将该修订的签验记录追加到宿主审计文件。普通运行身份对文件只有读和追加权限。Mac 在原 nonce 交换中核当前 Win 备注，把读到的修订随可信票回传；Win 桥和监督器用受保护的本地验证材料核对该修订、状态和精确范围。原生备注已更新而本地回执缺失时，在同一备注上重跑同一操作即可对账。权限检查可使用原槽、只换槽、只换版和撤销后的原槽做无业务副作用复验。
+
+日常撤权由对应岗位执行 `revoke`，读回原生修订，并在 Win 上读回本地审计修订。主机代码回退使用安装时固定的原发行、原桥和配置副本。回退前先撤两端策略，确认旧配置对该卡关闭并检查在途。Win 的专用能力需要彻底退役时，从该岗位移除单票密钥，保留其他环境项及审计材料。
+
 ### 日常入口
 
 现场以凡人宿主原 `run register`、`run record` 和 `run flush` 为主。沿真实工作线程原本就会留下的准备、采用、执行及核验评论，在末段追加一行 `FANREN-ADR005` 和一个 JSON 对象。正文给人阅读，末段沿上表核角色、版本和原件。不要为同一个业务动作再写一份旁账。已有有效业务批准沿原卡引用。试点本身不增加任何生成或其他额度。

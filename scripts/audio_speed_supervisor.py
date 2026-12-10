@@ -8,6 +8,7 @@ import re
 import sys
 from types import SimpleNamespace
 
+from audio_exact_policy import load_spec
 from audio_speed_bridge import ENTRY, ERRORS, allow_execution, need, pinned
 from audio_speed_slots import SITE_KEYS, SpeedSlots, action_key, check_window, slot_request
 
@@ -138,7 +139,9 @@ class Supervisor:
             return observed
         issue = self.site["issue_id"]
         need(self.policy.get("enable_execution") is True
-             or issue in (self.policy.get("private_approval") or {}).get("execution_issues", ()),
+             or issue in (self.policy.get("private_approval") or {}).get("execution_issues", ())
+             or (self.policy.get("private_approval", {}).get("exact_policy_file")
+                 and load_spec(self.policy["private_approval"]["exact_policy_file"])["issue_id"] == issue),
              "new audio execution tickets are closed on this host")
         with ExitStack() as held:
             profile = self.profile(held)
@@ -194,6 +197,7 @@ class Supervisor:
         original = serial.generate_once
 
         def generate_once(*args):
+            allow_execution(self.policy, self.site["issue_id"], record["ticket"])
             check_window(record["ticket"]["window"], record["execution"]["run_id"])
             return original(*args)
 

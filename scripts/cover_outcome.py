@@ -15,6 +15,7 @@ from decision_service.storage import canonical
 from audio_rework import (
     SCENE as AUDIO_SCENE, project_history_enabled, scope as audio_scope, verify as verify_audio, with_project_history,
 )
+from audio_exact_policy import permits as permits_private_retake
 from audio_authorization import verify as verify_authorization
 from audio_speed_renewal import (
     authorization as speed_authorization, checked_audio_receipts, policy_receipt as speed_policy_receipt,
@@ -367,16 +368,21 @@ class Pilot:
         if private:
             config = self.policy.get("audio_private_approval") or {}
             bound = proof["scope"]
-            if (site.task_id not in config.get("execution_issues", ())
-                    or site.unit_id in config.get("protected_units", {}).get(site.task_id, ())
+            if (site.unit_id in config.get("protected_units", {}).get(site.task_id, ())
                     or reserved is None or reserved["origin_ref"] != proof["origin"]["ref"]
                     or bound["segments"] != [bound["line_text"]]
                     or type(bound["max_generation_per_segment"]) is not int
                     or bound["max_generation_per_segment"] != 1 or not bound.get("retake_instruction")):
                 return None
             slot = f"T{bound['segment_id'][1:]}_000_{len(bound['line_text']):03d}"
+            approval_id = proof["origin"]["request_id"]
+            request = dict(workspace_id=site.workspace_id, project_id=site.project_id, issue_id=site.task_id,
+                           approval_request_id=approval_id, slot_id=slot, artifact_version=site.target_version,
+                           limit=bound["max_generation_per_segment"])
+            if not permits_private_retake(config, request):
+                return None
             grant_id = stable_id("fanren-private-retake-slot", [*site.identity()[:5], site.target_version, slot])
-            slots = {"ticket_kind": "private_retake", "slot_ids": [slot], "indexes": [0],
+            slots = {"ticket_kind": "private_retake", "approval_request_id": approval_id, "slot_ids": [slot], "indexes": [0],
                      "adjustments": {"0": bound["retake_instruction"]}}
         elif proof["role"] == "speed_renewal" and (policy := self.policy.get("audio_speed_renewal")):
             slots = proof["renewal"]

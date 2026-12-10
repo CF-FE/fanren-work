@@ -16,6 +16,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 ENTRY = Path(__file__).resolve()
 sys.path.insert(0, str(HERE))  # This entry and its sibling modules are installed together by the host publisher.
+from audio_exact_policy import load_spec, state as native_policy_state, permits as permits_private_retake
 from audio_speed_slots import (SITE_KEYS, action_key, answer_ticket, check_request, check_window,
                                request_ticket, valid_uuid, verify_ticket_reply)
 
@@ -158,7 +159,13 @@ def allow_execution(policy, issue, ticket):
     need(kind in ("speed_renewal", "private_retake"), "unknown supervised audio authority type")
     if kind == "private_retake":
         scoped = policy.get("private_approval") or {}
-        need(issue in scoped.get("execution_issues", ())
+        slots = ticket.get("slot_ids", [])
+        request = dict(workspace_id=ticket.get("workspace_id"), project_id=ticket.get("project_id"),
+                       issue_id=issue, approval_request_id=ticket.get("approval_request_id"),
+                       slot_id=slots[0] if len(slots) == 1 else None, artifact_version=ticket.get("artifact_version"),
+                       limit=ticket.get("scope", {}).get("max_generation_per_segment"),
+                       win_policy_revision=ticket.get("win_policy_revision"))
+        need(permits_private_retake(scoped, request)
              and ticket["unit_id"] not in scoped.get("protected_units", {}).get(issue, ()),
              "private retake execution is closed for this original work unit")
     else:
@@ -177,6 +184,13 @@ def answer_live(bridge, policy, site, query):
 
     def authorize(_, ticket):
         allow_execution(policy, site["issue_id"], ticket)
+        win_spec_path = (policy.get("private_approval") or {}).get("win_policy_file")
+        if win_spec_path and ticket.get("ticket_kind") == "private_retake":
+            win_spec = load_spec(win_spec_path)
+            if site["issue_id"] == win_spec["issue_id"]:
+                value, revision = native_policy_state(win_spec)
+                need(value == "published", "Windows ops binding is revoked")
+                ticket["win_policy_revision"] = revision
         return live_proof(bridge, policy, site, cli, ticket)
 
     return answer_ticket(query, site, authorize, policy["launcher"])
@@ -309,7 +323,9 @@ def main(argv=None):
             return subprocess.run([*command, *windows_command(policy, remote)], stdin=subprocess.DEVNULL,
                                   env=bridge.ssh_env(), timeout=45).returncode
         need(policy.get("enable_execution") is True
-             or site["issue_id"] in (policy.get("private_approval") or {}).get("execution_issues", ()),
+             or site["issue_id"] in (policy.get("private_approval") or {}).get("execution_issues", ())
+             or (policy.get("private_approval", {}).get("exact_policy_file")
+                 and site["issue_id"] == load_spec(policy["private_approval"]["exact_policy_file"])["issue_id"]),
              "new audio execution tickets are closed on this host")
         _, run, owner = bridge.task_identity()
         need(owner == policy["owner_id"] and valid_uuid(args.comment), "use the original project-owner Run and dispatch comment")
