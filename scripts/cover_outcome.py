@@ -4,6 +4,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import tempfile
 from contextlib import closing, contextmanager
 from pathlib import Path
 from uuid import UUID
@@ -13,9 +14,10 @@ import httpx
 from decision_service.project_rules import Configuration, ProjectRules, Site, instant, stable_id
 from decision_service.storage import canonical
 from audio_rework import (
-    SCENE as AUDIO_SCENE, project_history_enabled, scope as audio_scope, verify as verify_audio, with_project_history,
+    SCENE as AUDIO_SCENE, budget as audio_budget, project_history_enabled, scope as audio_scope, verify as verify_audio, with_project_history,
 )
 from audio_exact_policy import permits as permits_private_retake
+from audio_authorization import AudioApprovalError, digest as approval_digest, render_approval_scope
 from audio_authorization import verify as verify_authorization
 from audio_speed_renewal import (
     authorization as speed_authorization, checked_audio_receipts, policy_receipt as speed_policy_receipt,
@@ -168,6 +170,30 @@ class NativeThread:
                 return "workspace_coordinator"
         raise ValueError("native audio relay actor is not currently bound to this project or workspace role")
 
+    def approval_attachment(self, row, attachment_id):
+        matches = row.get("attachments") or []
+        if len(matches) != 1:
+            raise AudioApprovalError("source_incomplete", "native proposal must pin one attachment")
+        attachment = matches[0]
+        size = attachment.get("size_bytes")
+        if (attachment.get("id") != attachment_id or attachment.get("comment_id") != row["id"]
+                or attachment.get("issue_id") != self.site.task_id or attachment.get("workspace_id") != self.site.workspace_id
+                or attachment.get("uploader_id") != row["author_id"]
+                or type(size) is not int or not 0 < size <= 65536):
+            raise AudioApprovalError("source_changed", "native proposal attachment does not match the original comment")
+        with tempfile.TemporaryDirectory(prefix=".audio-approval-", dir=Path.cwd()) as directory:
+            command = [*self.native, "attachment", "download", uuid(attachment_id), "--output-dir", directory]
+            try:
+                result = subprocess.run(command, capture_output=True, timeout=20)
+            except (OSError, subprocess.SubprocessError) as error:
+                raise AudioApprovalError("source_unavailable", "native proposal attachment is unavailable; retry the original reference") from error
+            if result.returncode:
+                raise AudioApprovalError("source_unavailable", "native proposal attachment is unavailable; retry the original reference")
+            files = list(Path(directory).iterdir())
+            if len(files) != 1 or files[0].is_symlink() or not files[0].is_file() or files[0].stat().st_size != size:
+                raise AudioApprovalError("source_changed", "downloaded proposal attachment size differs from the original")
+            return files[0].read_bytes().decode("utf-8")
+
     def check_audio_authorization(self, scope, before, valid_until=None, *, frozen=None, legacy=False):
         proof = verify_authorization(self, scope, self.policy, before, valid_until, frozen=frozen, legacy=legacy,
                                      load_approval=self.load_approval)
@@ -213,7 +239,19 @@ class Pilot:
 
     def thread(self, site):
         def load_approval(request_id):
-            result = response(self.client, "GET", f"{self.root}/approvals/{request_id}")
+            try:
+                answer = self.client.get(f"{self.root}/approvals/{request_id}")
+            except httpx.RequestError as error:
+                raise AudioApprovalError("source_unavailable", "private audio approval service is unavailable; retry the same request") from error
+            if answer.status_code == 404:
+                raise AudioApprovalError("source_not_found", "the private audio approval request was not found under the original project and request ID")
+            if answer.status_code in (408, 425, 429) or answer.status_code >= 500:
+                raise AudioApprovalError("source_unavailable", "private audio approval service is unavailable; retry the same request")
+            if answer.status_code != 200:
+                raise ValueError(f"pilot service GET returned HTTP {answer.status_code}")
+            result = answer.json()
+            if not isinstance(result, dict):
+                raise ValueError("invalid private audio approval response")
             data = result.get("approval", result)
             if not isinstance(data, dict):
                 raise ValueError("invalid private audio approval receipt")
@@ -248,7 +286,7 @@ class Pilot:
             or site.facts["defect_confirmed"] is not True or site.facts["scope_verified"] is not True
             or site.facts["action_authorized"] is not True
         ):
-            raise ValueError("the original audio defect and exact pre-execution segment scope must be confirmed")
+            raise AudioApprovalError("prepare_scope_mismatch", "the original audio defect and exact pre-execution segment scope must be confirmed")
         authorization = None
         if site.scene == AUDIO_SCENE:
             identifier = stable_id("registration", site.identity())
@@ -273,6 +311,26 @@ class Pilot:
         if authorization is not None:
             preparation["audio_authorization"] = authorization
         return site, preparation
+
+    def audio_approval_check(self, raw):
+        snapshot = raw["snapshot"]
+        if snapshot.get("scene") != AUDIO_SCENE or "speed_adjustments" in snapshot["facts"]:
+            raise ValueError("audio approval preflight is for one-off audio targeted rework")
+        audio_budget(snapshot["facts"])
+        try:
+            site, prep = self.prepare(raw)
+            identifier = stable_id("registration", site.identity())
+            with self.rules.transaction() as conn:
+                if conn.execute("SELECT 1 FROM fanren_outcome_units WHERE id=?", (identifier,)).fetchone():
+                    return {"status": "recover_existing", "registration_id": identifier}
+                proof = prep["audio_authorization"]
+                conflict = self.existing_audio_proof(conn, identifier, site, proof)
+                if conflict:
+                    return {"status": "recover_existing", "registration_id": conflict}
+        except AudioApprovalError as error:
+            return {"status": "blocked", "reason_code": error.code, "reason": str(error)}
+        return {"status": "verified", "proof_role": proof["role"], "origin_ref": proof["origin"]["ref"],
+                "prepare_comment_id": prep["comment_id"], "scope_sha256": approval_digest(render_approval_scope(proof["scope"]))}
 
     def business_input(self, snapshot, source=None):
         site = Site.model_validate(snapshot)
@@ -534,16 +592,7 @@ class Pilot:
             saved.append(result)
         return saved
 
-    def check_audio_authorization_available(self, conn, origin_ref):
-        used = conn.execute("SELECT 1 FROM fanren_audio_authorization_uses WHERE origin_ref=?", (origin_ref,)).fetchone()
-        historical = conn.execute("""SELECT 1 FROM fanren_outcome_units
-            WHERE json_extract(prepare, '$.audio_authorization') IS NULL
-              AND json_extract(snapshot, '$.scene')=?
-              AND json_extract(snapshot, '$.facts.action_authorization_ref')=?""", (AUDIO_SCENE, origin_ref)).fetchone()
-        if used or historical:
-            raise ValueError("the original audio approval already belongs to a frozen registration; recover that registration")
-
-    def reserve_audio_proof(self, conn, identifier, site, proof):
+    def existing_audio_proof(self, conn, identifier, site, proof):
         origin = proof["origin"]
         key = proof.get("authority_key", origin["ref"])
         refs = {key}
@@ -558,19 +607,28 @@ class Pilot:
                 ):
                     refs.add(private["original"]["ref"])
         for ref in sorted(refs):
-            self.check_audio_authorization_available(conn, ref)
-        private = proof["role"] == "private_approval"
-        if conn.execute("""SELECT 1 FROM fanren_outcome_units
+            row = conn.execute("""SELECT registration_id FROM fanren_audio_authorization_uses WHERE origin_ref=?
+                UNION ALL SELECT id FROM fanren_outcome_units
+                WHERE json_extract(prepare, '$.audio_authorization') IS NULL
+                  AND json_extract(snapshot, '$.scene')=?
+                  AND json_extract(snapshot, '$.facts.action_authorization_ref')=?""", (ref, AUDIO_SCENE, ref)).fetchone()
+            if row:
+                return row[0]
+        row = conn.execute("""SELECT id FROM fanren_outcome_units
             WHERE id != ? AND json_extract(snapshot, '$.scene') = ?
               AND json_extract(snapshot, '$.workspace_id') = ?
               AND json_extract(snapshot, '$.project_id') = ?
               AND json_extract(snapshot, '$.task_id') = ?
               AND json_extract(snapshot, '$.unit_id') = ?
-              AND json_extract(snapshot, '$.target_version') = ?
-              AND (? OR json_extract(prepare, '$.audio_authorization.role') = 'private_approval')""",
+              AND json_extract(snapshot, '$.target_version') = ?""",
             (identifier, AUDIO_SCENE, site.workspace_id, site.project_id, site.task_id,
-             site.unit_id, site.target_version, private)).fetchone():
-            raise ValueError("the original audio slot already belongs to a frozen registration; recover that registration")
+             site.unit_id, site.target_version)).fetchone()
+        return row[0] if row else None
+
+    def reserve_audio_proof(self, conn, identifier, site, proof):
+        if self.existing_audio_proof(conn, identifier, site, proof):
+            raise ValueError("the original audio slot already belongs to a frozen registration or shares its approval; recover that registration")
+        key = proof.get("authority_key", proof["origin"]["ref"])
         conn.execute("INSERT INTO fanren_audio_authorization_uses VALUES (?,?)", (key, identifier))
 
     def register(self, raw):

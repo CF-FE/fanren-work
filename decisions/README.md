@@ -75,6 +75,21 @@ python -m decision_service.project_rules --config "$RUN_BINDING" --checkpoint "$
 - **私域 G8 原话。** 只有维护方在持有原会话读取权时，才在宿主私有 `pilot.json` 的 `audio_external_approvals` 下按真实 `Sentinel_…` 存 `{original, grant, attestation}`。`original` 含 `ref`、`actor_id`、`actor_type`、`session_ref`、`created_at`、`raw_text`（原字节内容）；`grant` 是从原批准和本卡受信范围核出的上述结构化授权；`attestation` 含原批准人同线程确认原消息的 `comment_id` 和原正文 `sha256`。转达用该 `Sentinel_…` 作 `approval_ref`。仅有 Sentinel 字符串、转达人自述或未核原会话，不得录入。配置和原文留宿主，不入公开仓库。
 - **已保存的 UI 转义。** 优先由可信发布端使用 UTF-8 正文文件发布干净 JSON。核过原生发帖身份后先严格解析。仅在 JSON 语法错误时对行级键名、已知数组边界及 G8 来源行的保存转义处理一层，再作严格解析和完整范围核验。新转达使用明确的 `approval_ref`，同格式无需按评论加入名单。既有 G8 标准来源行内的原卡评论号只作为查找线索，仍核其原生批准者、原文及范围。已有 `audio_imported_relays` 私有绑定可读，适用于缺少规范来源引用的历史条目。
 
+**先定请示范围，再由原批准人确认。** 负责人从同一份事前 snapshot 运行以下命令。此时可留空 `action_authorization_ref`，待批准后填原生来源。默认输出可直接给 G8 的范围文本，`--packet` 额外输出原卡父评论、范围 SHA-256、`native_proposal` 和兼容的原生授权草稿。新原卡请示由负责人以原生评论发布完整 `native_proposal`，原批准人直接回复「同意」。私聊请示按原请求号保存 `scope` 全文。程序核可读范围与冻结字段，按实际回复时间核作者、原帖和同一额度。范围有变化时沿原工作流明确实际变更，再按新的真实时间确认。
+
+```sh
+~/.config/decision-service/fanren-cover/run audio-approval-scope --packet < approval-draft.json
+~/.config/decision-service/fanren-cover/run audio-approval-check < prepared.json
+```
+
+已发布的旧提案只有在能核真实父帖、同一份唯一附件及范围摘要时，才由宿主维护者在私有 `audio_native_proposals` 逐笔绑定评论原文、附件和范围摘要。入口用当前 Run 身份取原附件，验证作者、归属及实际字节；原批准人仍在同一父帖直接回复。保留历史评论及原批准，回复后的准备回执沿实际发生顺序留档。
+
+`prepared.json` 沿既有 `{"snapshot": {...}, "prepare_comment_id": "..."}`。验源执行与登记相同的原作者、线程、摘要、范围、时点和撤销校验，以只读方式查询已有额度占用。返回 `verified` 时按原入口登记，`recover_existing` 时按返回的 `registration_id` 找原账。正式登记再次对账并原子预留。同一集、原卡、工作单元和候选版即使换请示号、question key 或批准来源，也只沿一份登记恢复。
+
+- `source_unavailable` 沿同一请求等连接恢复，`awaiting_reply` 沿同一请示等原答复。收到 `source_not_found` 时先核当前原卡线程、服务和请求号。
+- `source_incomplete` 或 `source_unverified` 由有权人补具体原证。 `scope_mismatch` 或 `prepare_scope_mismatch` 比对原批准、准备回执和冻结范围，沿原授权处理差异。
+- `source_after_prepare` 或 `source_time_mismatch` 保留旧记录。合法的后续确认以实际发生时间留档；在原批准后由负责人另留准备回执，用既有显式 `pilot-register` 选择新准备。已有登记时先查原号及用量，再判断能否继续，不倒填旧记录或拆成第二份额度。
+
 - **事前边界。** 使用稳定 `<episode_id>:<segment_id>`。在 snapshot 的 `facts` 和负责人 prepare 的 `audio_scope` 中锁同样的集号、段号、台本修订与摘要、原词、声线、缺陷、结构化授权评论引用、分片顺序和每片额度。facts 仍须 `defect_confirmed`、`scope_verified` 和 `action_authorized` 为真；两处都锁排序后的 `required_checks`（含 `target_defect`）和 `preservation_checks`，独立核听人不能是负责人或执行人。新轮先冻结在线目标，原生采用须引用同一登记及目标修订。`register` 读回 `audio_authorization` 来源及 `direct_outcome.target`；原文、角色、时间、摘要与批准范围存入原宿主检查点。
 - **执行与后验。** 允许候选 `retake-segment` 和 `hold-for-listening`。暂缓保持待验；采用定点返工后，原执行者按现用入口产出小段及相邻实际接缝，给版本、原 Job 或 Run、成品及摘要。执行、核验都附同一 `audio_scope`。独立核听者在 verification 的 `checks` 分别填 `transcript`（实际台词）、`voice`（原角色声线）、`target_defect`（本次问题）、`seams`（相邻接缝、必要时字幕）、`technical`（对应卡上的实测）；值为 `pass`、`fail` 或 `pending`。五项原状态保留在被精确引用的独立核验原评论。仅冻结的直接必验与保真项决定 met/not_met。该集合全通过才写 met，有已证失败才写 not_met，否则保持待验。其他未验或失败项仍留原评论，供原整段验收独立办理。单修尾字时，可以只锁目标尾字及确需核实的保真项。
 - **Decision Service 私聊核证。** 源端用 `scripts/audio_authorization.py < snapshot.json` 生成中文范围原文，私聊按这段文本请示。G8 冻结并取得原号后，具名角色在原线程转达，结构化字段用 `approval_request_id` 和 `approval_issue_ref`，后者引用原请示评论链接。维护方用 `pilot.json.audio_private_approval` 配置可信 `issue_base_url`、A 返回的 `attestors` 及继续走历史专项的 `protected_units`。Mac 用现任负责人既有项目凭据 GET 读回、核人和时序，核证人和批准人分别校验。

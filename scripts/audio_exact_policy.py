@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 
 POLICY_NAME = "audio-exact-policy.json"
+EPISODE_NAME = "audio-episode-policy.json"
 
 
 def native(spec, *args, body=None):
@@ -29,6 +30,9 @@ def load_spec(path):
 
 
 def content(spec, state):
+    if "continuation" in spec:
+        values = (state, spec["issue_id"], spec["continuation"], spec["sha256"])
+        return "/note\n\nAUDIO-OPS-EPISODE/1 " + " ".join(values)
     return "/note\n\nAUDIO-OPS-POLICY/1 " + " ".join((state, spec["approval_request_id"], spec["slot_id"],
                                                    spec["artifact_version"], str(spec["limit"])))
 
@@ -80,8 +84,11 @@ def ledger_key(spec, service=False):
 
 
 def signed_line(spec, value, revision, key):
-    facts = [spec[k] for k in ("workspace_id", "project_id", "issue_id", "operator", "control",
-                               "approval_request_id", "slot_id", "artifact_version", "limit")]
+    facts = [spec[k] for k in ("workspace_id", "project_id", "issue_id", "operator", "control")]
+    if "continuation" in spec:
+        facts.extend(("episode", spec["continuation"], spec["sha256"]))
+    else:
+        facts.extend(spec[k] for k in ("approval_request_id", "slot_id", "artifact_version", "limit"))
     payload = json.dumps([facts, value, revision], separators=(",", ":")).encode("ascii")
     tag = hmac.new(key, payload, hashlib.sha256).hexdigest()
     return f"{revision} {value} {tag}\n".encode("ascii")
@@ -151,14 +158,27 @@ def permits(config, request):
     return request["issue_id"] in config.get("execution_issues", ())
 
 
+def episode_binding(spec):
+    workspace = Path(spec["workspace_root"]).resolve(strict=True)
+    entry = (workspace / spec["continuation"]).resolve(strict=True)
+    if not entry.is_relative_to(workspace) or hashlib.sha256(entry.read_bytes()).hexdigest() != spec["sha256"]:
+        raise ValueError("pinned episode continuation differs from the staged binding")
+    return {key: spec[key] for key in ("continuation", "sha256")}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("status", "publish", "revoke", "check"))
+    parser.add_argument("--episode", action="store_true", help="use the staged single-episode binding")
     parser.add_argument("--slot")
     parser.add_argument("--version")
     args = parser.parse_args()
-    config_path = Path(__file__).resolve().with_name(POLICY_NAME)
+    if args.episode and args.operation == "check":
+        parser.error("episode bindings use status; check verifies exact tickets")
+    config_path = Path(__file__).resolve().with_name(EPISODE_NAME if args.episode else POLICY_NAME)
     spec = load_spec(config_path)
+    binding = episode_binding(spec) if args.episode else None
+    episode_key = ledger_key(spec) if args.episode else None
     value, revision = state(spec)
     if args.operation in ("publish", "revoke"):
         if os.environ.get("MULTICA_AGENT_ID") != spec["operator"]:
@@ -187,6 +207,10 @@ def main():
             report["policy_permits"] = confirmed == (value, revision) and matches(spec, request, confirmed[0])
         else:
             report["policy_permits"] = permits({"exact_policy_file": str(config_path)}, request)
+    if args.episode:
+        confirmed = local_state(spec, episode_key)
+        report.update(binding=binding, host_state=confirmed[0], host_revision=confirmed[1],
+                      active=confirmed == ("published", revision) and value == "published")
     print(json.dumps(report))
 
 

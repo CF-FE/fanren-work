@@ -74,6 +74,7 @@ def main():
     register.add_argument("--require-outcome", action="store_true")
     subcommands.add_parser("record").add_argument("registration_id")
     subcommands.add_parser("flush").add_argument("--registration-id")
+    subcommands.add_parser("audio-approval-check")
     subcommands.add_parser("audio-speed-ticket").add_argument("registration_id")
     preview = subcommands.add_parser("preview")
     preview.add_argument("--draft-ref", required=True)
@@ -84,7 +85,7 @@ def main():
     args = parser.parse_args()
     pilot_requested = args.command in PILOT_COMMANDS
     online = not args.offline and args.pilot_config is not None
-    if pilot_requested or args.command == "audio-speed-ticket" or (online and args.command in ("register", "record", "flush")):
+    if pilot_requested or args.command in ("audio-speed-ticket", "audio-approval-check") or (online and args.command in ("register", "record", "flush")):
         if not online:
             parser.error("the outcome pilot requires the enabled online host binding")
         from cover_outcome import Pilot, project_client
@@ -96,9 +97,14 @@ def main():
             if args.command in ("pilot-recall", "pilot-register"):
                 project_snapshot(value["snapshot"])
             with project_client() as client:
-                tool = Pilot(binding, args.checkpoint, pilot, client, read_only=args.command == "audio-speed-ticket")
+                tool = Pilot(binding, args.checkpoint, pilot, client, read_only=args.command in ("audio-speed-ticket", "audio-approval-check"))
                 if args.command == "audio-speed-ticket":
                     output = {"audio_speed_ticket": tool.speed_ticket(args.registration_id)}
+                elif args.command == "audio-approval-check":
+                    project_snapshot(value["snapshot"])
+                    output = tool.audio_approval_check(value)
+                    print(json.dumps(output, ensure_ascii=False))
+                    return 2 if output["status"] == "blocked" else 0
                 elif args.command == "pilot-recall":
                     output = tool.recall(value, args.cursor)
                 elif args.command == "pilot-register":

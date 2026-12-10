@@ -12,7 +12,7 @@ from httpx import Client as HTTPClient
 import pytest
 
 import test_audio_authorization as native
-from audio_authorization import render_approval_scope
+from audio_authorization import decode, digest, render_approval_scope
 from audio_speed_slots import SpeedSlots
 from cover_outcome import Pilot
 from cover_decision import main
@@ -64,13 +64,14 @@ def prepared(request, monkeypatch, tmp_path, capfd):
     config.write_text(json.dumps(fixture.pilot.rules.config.model_dump()))
     checkpoint = fixture.pilot.rules.checkpoint
 
-    def run():
-        fixture.prepare()
+    def run(*, check=False):
+        raw = fixture.prepare()
         policy.write_text(json.dumps(fixture.policy))
         with monkeypatch.context() as m:
-            m.setattr(sys, "stdin", StringIO(json.dumps(fixture.snap)))
+            command = ["audio-approval-check"] if check else ["register", "--require-outcome"]
+            m.setattr(sys, "stdin", StringIO(json.dumps(raw if check else fixture.snap)))
             m.setattr(sys, "argv", ["cover_decision.py", "--config", str(config), "--checkpoint", str(checkpoint),
-                                   "--pilot-config", str(policy), "register", "--require-outcome"])
+                                   "--pilot-config", str(policy), *command])
             try:
                 code = main()
             except SystemExit as error:
@@ -220,6 +221,56 @@ def test_producer_uses_same_readable_scope_before_the_relay_exists(prepared):
     assert result.stdout == APPROVAL["scope"] + "\n"
     assert result.stdout.startswith('请批准第 "11-06" 集 P023 的定点补录')
     assert "每片最多生成 1 次" in result.stdout
+
+
+def test_packet_and_private_readback_use_same_frozen_grant(prepared):
+    fixture, _, _, _, run = prepared
+    result = subprocess.run([sys.executable, str(native.ROOT / "scripts" / "audio_authorization.py"), "--packet"],
+                            input=json.dumps(fixture.snap), capture_output=True, text=True, check=True)
+    packet = json.loads(result.stdout)
+    assert packet["scope"] == APPROVAL["scope"]
+    assert packet["scope_sha256"] == digest(APPROVAL["scope"])
+    assert packet["parent_comment_id"] == native.ROOT_ID
+    marker, grant = packet["native_approval_draft"].split("\n", 1)
+    assert (marker, decode(grant)) == ("FANREN-ADR005", GRANT)
+    code, verified = run(check=True)
+    assert code == 0 and verified["status"] == "verified"
+    assert verified["scope_sha256"] == packet["scope_sha256"]
+    assert not fixture.requests
+
+
+@pytest.mark.parametrize("upstream_status, grant_status, reason", [
+    (404, "approved", "source_not_found"),
+    (503, "approved", "source_unavailable"),
+    (200, "pending", "awaiting_reply"),
+    (200, "declined", "declined"),
+])
+def test_preflight_reports_actual_source_state_without_reserving(prepared, upstream_status, grant_status, reason):
+    fixture, receipt, state, _, run = prepared
+    state["status"] = upstream_status
+    receipt["status"] = grant_status
+    code, result = run(check=True)
+    assert (code, result["status"], result["reason_code"]) == (2, "blocked", reason)
+    assert not fixture.requests
+    with fixture.pilot.rules.transaction() as conn:
+        assert conn.execute("SELECT count(*) FROM fanren_outcome_units").fetchone()[0] == 0
+        assert conn.execute("SELECT count(*) FROM fanren_audio_authorization_uses").fetchone()[0] == 0
+
+
+def test_preflight_never_uses_confirmation_newer_than_prepare(prepared):
+    fixture, receipt, _, _, run = prepared
+    fixture.rows[native.COPY].update(created_at="2026-12-03T12:00:00Z", updated_at="2026-12-03T12:00:00Z")
+    code, result = run(check=True)
+    assert (code, result["reason_code"]) == (2, "source_after_prepare")
+    fixture.rows[native.COPY].update(created_at=native.LATER, updated_at=native.LATER)
+    receipt["attested_at"] = native.AFTER
+    code, result = run(check=True)
+    assert (code, result["reason_code"]) == (2, "source_time_mismatch")
+    receipt["attested_at"] = native.AT
+    receipt["scope"] += "另一个范围"
+    code, result = run(check=True)
+    assert (code, result["reason_code"]) == (2, "scope_mismatch")
+    assert not fixture.requests
 
 
 def test_disable_private_approval_without_changing_native_registration(prepared):

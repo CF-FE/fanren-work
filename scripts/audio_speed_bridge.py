@@ -16,7 +16,8 @@ import sys
 HERE = Path(__file__).resolve().parent
 ENTRY = Path(__file__).resolve()
 sys.path.insert(0, str(HERE))  # This entry and its sibling modules are installed together by the host publisher.
-from audio_exact_policy import load_spec, state as native_policy_state, permits as permits_private_retake
+from audio_exact_policy import (episode_binding, ledger_key, load_spec, local_state, permits as permits_private_retake,
+                                state as native_policy_state)
 from audio_speed_slots import (SITE_KEYS, action_key, answer_ticket, check_request, check_window,
                                request_ticket, valid_uuid, verify_ticket_reply)
 
@@ -168,6 +169,17 @@ def allow_execution(policy, issue, ticket):
         need(permits_private_retake(scoped, request)
              and ticket["unit_id"] not in scoped.get("protected_units", {}).get(issue, ()),
              "private retake execution is closed for this original work unit")
+        episode_path = scoped.get("episode_policy_file")
+        if episode_path:
+            spec = load_spec(episode_path)
+            if issue == spec["issue_id"]:
+                need((ticket.get("workspace_id"), ticket.get("project_id")) == (spec["workspace_id"], spec["project_id"])
+                     and policy["episodes"].get(issue) == episode_binding(spec),
+                     "protected episode manifest differs from the installed binding")
+                confirmed = local_state(spec, ledger_key(spec, service=True))
+                need(confirmed[0] == "published" and type(ticket.get("win_episode_revision")) is int
+                     and ticket["win_episode_revision"] == confirmed[1],
+                     "Win supervisor episode binding is inactive or stale")
     else:
         need(policy.get("enable_execution") is True, "new speed execution tickets are closed on this host")
 
@@ -191,6 +203,13 @@ def answer_live(bridge, policy, site, query):
                 value, revision = native_policy_state(win_spec)
                 need(value == "published", "Windows ops binding is revoked")
                 ticket["win_policy_revision"] = revision
+        episode_path = (policy.get("private_approval") or {}).get("win_episode_policy_file")
+        if episode_path and ticket.get("ticket_kind") == "private_retake":
+            spec = load_spec(episode_path)
+            if site["issue_id"] == spec["issue_id"]:
+                value, revision = native_policy_state(spec)
+                need(value == "published", "Win supervisor episode binding is revoked")
+                ticket["win_episode_revision"] = revision
         return live_proof(bridge, policy, site, cli, ticket)
 
     return answer_ticket(query, site, authorize, policy["launcher"])

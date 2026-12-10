@@ -10,7 +10,7 @@ import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from audio_authorization import decode_stored, digest
+from audio_authorization import approval_packet, decode_stored, digest
 from audio_rework import scope
 from cover_outcome import AUDIO_SCENE, NativeThread, Pilot
 from decision_service.project_rules import RuleSet, Site
@@ -213,6 +213,98 @@ class AudioAuthorizationTest(unittest.TestCase):
                 self.assertEqual(len(self.requests), before)
                 with pilot.rules.transaction() as conn:
                     self.assertEqual(conn.execute("SELECT count(*) FROM fanren_audio_authorization_uses").fetchone()[0], 1)
+
+    def test_second_direct_source_cannot_reserve_the_same_version(self):
+        previous = snapshot()
+        previous.update(question_key="closed previous round", target_version="v1")
+        self.snap["prior_registration_id"] = self.pilot.rules.register(previous)["registration_id"]
+        self.snap["facts"]["action_authorization_ref"] = ref(ORIGINAL)
+        first = self.pilot.register(self.prepare())
+        self.assertEqual(self.pilot.register(self.prepare()), first)
+        before = len(self.requests)
+        self.rows[COPY] = row(COPY, OWNER, GRANT, kind="member", when=LATER)
+        self.snap["facts"]["action_authorization_ref"] = ref(COPY)
+        self.snap["question_key"] = "same version, different confirmation"
+        prepared = self.prepare()
+        self.assertEqual(self.pilot.audio_approval_check(prepared),
+                         {"status": "recover_existing", "registration_id": first["target_receipt"]["target"]["registration_id"]})
+        with self.assertRaisesRegex(ValueError, "already belongs"):
+            self.pilot.register(prepared)
+        self.assertEqual(len(self.requests), before)
+
+    def prepare_plain_confirmation(self):
+        packet = approval_packet(Site.model_validate(self.snap))
+        self.rows[COPY] = row(COPY, LEAD, {}, when=AT)
+        self.rows[COPY]["content"] = packet["native_proposal"]
+        self.rows[ORIGINAL] = row(ORIGINAL, OWNER, {}, kind="member", when=LATER, parent=COPY)
+        self.rows[ORIGINAL]["content"] = "同意"
+        self.snap["facts"]["action_authorization_ref"] = ref(ORIGINAL)
+        return packet, self.prepare()
+
+    def test_plain_confirmation_binds_only_the_direct_proposal_and_replays(self):
+        packet, prepared = self.prepare_plain_confirmation()
+        preview = self.pilot.audio_approval_check(prepared)
+        self.assertEqual(preview["status"], "verified")
+        self.assertEqual(preview["scope_sha256"], packet["scope_sha256"])
+        first = self.pilot.register(prepared)
+        self.assertEqual(first["audio_authorization"]["origin"]["proposal"]["ref"], ref(COPY))
+        self.assertEqual(first, self.pilot.register(prepared))
+        self.assertEqual(self.pilot.audio_approval_check(prepared)["status"], "recover_existing")
+        with self.pilot.rules.transaction() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM fanren_audio_authorization_uses").fetchone()[0], 1)
+
+    def test_plain_confirmation_rejects_unrelated_values_and_changes(self):
+        from copy import deepcopy
+        for which, changed in [
+            ("reply", {"content": "还有第二项的话我也同意"}),
+            ("reply", {"content": "不同意"}),
+            ("reply", {"author_id": OTHER}),
+            ("reply", {"revision": 2}),
+            ("reply", {"parent_id": ROOT_ID}),
+            ("reply", {"created_at": "2026-12-02T13:00:00Z", "updated_at": "2026-12-02T13:00:00Z"}),
+            ("proposal", {"author_id": OTHER}),
+            ("proposal", {"revision": 2}),
+            ("proposal", {"parent_id": OTHER}),
+        ]:
+            with self.subTest(which=which, changed=changed):
+                _, prepared = self.prepare_plain_confirmation()
+                self.rows[ORIGINAL if which == "reply" else COPY].update(changed)
+                with self.assertRaises(ValueError):
+                    self.pilot.register(prepared)
+        packet, prepared = self.prepare_plain_confirmation()
+        for substituted in [
+            packet["native_proposal"].replace("每片最多生成 1 次", "每片最多生成 2 次"),
+            packet["native_proposal"].replace('"segment_id": "P023"', '"segment_id": "P024"'),
+            packet["native_proposal"].replace('"artifact_version": "v2"', '"artifact_version": "v3"'),
+            packet["native_proposal"][:-1] + ',"second": {"segment_id":"P024"}}',
+        ]:
+            self.rows[COPY]["content"] = substituted
+            with self.assertRaises(ValueError):
+                self.pilot.register(deepcopy(prepared))
+        self.assertEqual(self.requests, [])
+
+    def test_plain_confirmation_rejects_different_physical_slot(self):
+        self.snap["facts"]["speed_standard"] = {"slots": [{"slot_id": "a"}, {"slot_id": "b"}]}
+        _, prepared = self.prepare_plain_confirmation()
+        self.assertEqual(self.pilot.audio_approval_check(prepared)["status"], "verified")
+        self.snap["facts"]["speed_standard"]["slots"][0]["slot_id"] = "another"
+        self.assertEqual(self.pilot.audio_approval_check(self.prepare())["reason_code"], "scope_mismatch")
+        self.assertEqual(self.requests, [])
+
+    def test_plain_confirmation_can_use_one_pinned_attached_draft(self):
+        packet, prepared = self.prepare_plain_confirmation()
+        self.rows[COPY]["content"] = "经宿主校验的既有冻结提案"
+        body = packet["native_approval_draft"]
+        self.policy["audio_native_proposals"] = {COPY: dict(
+            sha256=digest(self.rows[COPY]["content"]), attachment_id=OTHER, attachment_sha256=digest(body),
+            scope_sha256=packet["scope_sha256"], slot_ids=[])}
+        with patch.object(NativeThread, "approval_attachment", return_value=body) as download:
+            _, proof = self.pilot.prepare(prepared)
+            self.assertEqual(proof["audio_authorization"]["origin"]["proposal"]["attachment_sha256"], digest(body))
+            download.assert_called_once_with(self.rows[COPY], OTHER)
+        with patch.object(NativeThread, "approval_attachment", return_value=body + "\n"):
+            self.assertEqual(self.pilot.audio_approval_check(prepared)["reason_code"], "source_changed")
+        self.assertEqual(self.requests, [])
 
     def test_historical_rate_uses_unchanged_preexisting_original_role_record(self):
         from audio_speed_renewal import carried_standard, SPEED_UNIT

@@ -75,3 +75,42 @@ def test_windows_bound_revision_and_revocation(spec, tmp_path):
     log.write_bytes(gate.signed_line(spec, "published", 4, b'z'*32))
     with pytest.raises(ValueError):
         gate.permits(config, dict(request, win_policy_revision=4))
+
+
+def test_episode_binding_requires_pinned_bytes_and_current_revision(spec, tmp_path):
+    key = b"e" * 32
+    script = tmp_path / "continue_episode.py"
+    script.write_bytes(b"# original continuation")
+    key_file = tmp_path / "key"
+    key_file.write_text(key.hex())
+    ledger = tmp_path / "ledger"
+    episode_spec = dict(spec, workspace_root=str(tmp_path), continuation=script.name,
+                        sha256=gate.hashlib.sha256(script.read_bytes()).hexdigest(),
+                        key_file=str(key_file), key_sha256=gate.hashlib.sha256(key).hexdigest(),
+                        ledger=str(ledger))
+    manifest = tmp_path / "episode.json"
+    manifest.write_text(json.dumps(episode_spec))
+    binding = {name: episode_spec[name] for name in ("continuation", "sha256")}
+    policy = {"episodes": {spec["issue_id"]: binding},
+              "private_approval": {"episode_policy_file": str(manifest), "execution_issues": [spec["issue_id"]]}}
+    ticket = dict(ticket_kind="private_retake", unit_id="episode:P005", **spec, slot_ids=[spec["slot_id"]],
+                  scope={"max_generation_per_segment": 1}, win_episode_revision=2)
+    ledger.write_bytes(gate.signed_line(episode_spec, "published", 2, key))
+    allow_execution(policy, spec["issue_id"], ticket)
+    assert gate.content(episode_spec, "published") == (
+        f'/note\n\nAUDIO-OPS-EPISODE/1 published issue {script.name} {binding["sha256"]}'
+    )
+    for revision in (1, None, True):
+        with pytest.raises(ValueError, match="binding is inactive or stale"):
+            allow_execution(policy, spec["issue_id"], dict(ticket, win_episode_revision=revision))
+    ledger.write_bytes(ledger.read_bytes() + gate.signed_line(episode_spec, "revoked", 3, key)
+                       + gate.signed_line(episode_spec, "published", 2, key))
+    with pytest.raises(ValueError, match="binding is inactive or stale"):
+        allow_execution(policy, spec["issue_id"], ticket)
+    ledger.write_bytes(gate.signed_line(spec, "published", 2, key))
+    with pytest.raises(ValueError, match="unverified local policy audit"):
+        allow_execution(policy, spec["issue_id"], ticket)
+    ledger.write_bytes(gate.signed_line(episode_spec, "published", 2, key))
+    script.write_bytes(b"# different continuation")
+    with pytest.raises(ValueError, match="pinned episode continuation differs"):
+        allow_execution(policy, spec["issue_id"], ticket)

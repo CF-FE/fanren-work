@@ -1,6 +1,8 @@
 # 教程与操作说明
 
 - [凡人项目创作资料与使用顺序](production-reference-guide.md) — 封面、台本、角色配音及访问边界。凡人封面依[制作流程与验收规范](../skills/fanren-yanyi-storytelling/references/15-series-cover-consistency.md)办理，可按需查[封面案例](../assets/covers/)。
+- [首次续制合同的原批准读回](continuation-contract.md) — 从原提案生成同号审批输入，核对具名回执并接回单集绑定。
+- [Windows 单集监督脚本受管绑定](audio-episode-binding.md) — 首次装载、签名发布、原岗验权和同卷回退。
 - [Windows 小显存 Qwen-TTS：环境重建准备指南](audio-environment-windows-int4.md) — 前置条件、模型规格、隔离依赖、完整 92 包核验及模型/参考准备。
 - [依赖验证器](tools/verify_environment.py)与[回归检查](tools/test_verify_environment.py)仅使用标准库，不导入生产模型。
 
