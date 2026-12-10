@@ -23,6 +23,8 @@ description: 为凡人演义说书二创项目维护外置角色声线与旁白�
 
 旁白当前声线以外置正式选声契约为准。历史 `Uncle_Fu / Chinese` 的低稳柔和、稍快及后期 `tempo_multiplier=1.08`、`pitch_shift_semitones=-1` 保留为历史，不覆盖新原创 Base B。`NARRATOR_Base_B` 与韩立可指向同一物理 Base 模型，但参考、prompt、采样参数和种子独立；旁白 B 用显式种子 `20261030`，韩立保持 `20262002`。新 B 使用中性 DSP：0 半音、1.0 倍速、0 dB，不继承历史变速、移调或试听响度增益。这些旁白要求也不能继承为所有角色的低稳、平调限制。Qwen API 参数与 DSP 数值分层，具体能力和限制见 [model-workflow.md](references/model-workflow.md)。
 
+制作前可按[参数化表演与回执](references/voice-direction.md)生成角色基线和单句控制，随原 plan 核最终 instruct。制作后可从同一 Run、缓存和 WAV 读回实际模型设置、指令和原音摘要。已有冻结件沿原版本办理。
+
 ## 执行
 
 先做配置校验与计划，再执行所需模式。入口为 `python3 scripts/fanren_qwen_tts.py`，命令及完整参数见 `--help` 和 [runtime-contract.md](references/runtime-contract.md)：
