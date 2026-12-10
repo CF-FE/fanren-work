@@ -323,10 +323,9 @@ class AudioAuthorizationTest(unittest.TestCase):
                                updated_at="2026-12-02T12:00:00.5Z")
         confirmation = row(ORIGINAL, OWNER, {}, kind="member", when=LATER, parent=None)
         confirmation["content"] = "确认：**11-06 P023**"
-        pointer = row(OTHER, OWNER, {}, kind="member", when="2026-12-02T12:00:01.5Z", parent=ORIGINAL)
-        pointer["content"] = f"请接回原提案 {COPY}"
+        self.snap["evidence_refs"] = [ref(ORIGINAL), ref(OTHER)]
         self.rows.pop(ORIGINAL)
-        linked = {ORIGINAL: confirmation, OTHER: pointer}
+        linked = {ORIGINAL: confirmation}
         original_native_read = self.native_read
 
         def native_read(argv):
@@ -341,11 +340,10 @@ class AudioAuthorizationTest(unittest.TestCase):
             sha256=digest(self.rows[COPY]["content"]), attachment_id=uid(110), attachment_sha256=digest(body),
             scope_sha256=packet["scope_sha256"], slot_ids=[slot])}
         self.policy["audio_native_confirmation_links"] = {ref(ORIGINAL): dict(
-            proposal_id=COPY, proposal_revision=4, proposal_created_at=AT,
-            proposal_updated_at=self.rows[COPY]["updated_at"], pointer_id=OTHER, actor_id=OWNER,
+            binding_method="host_verified_native_confirmation", proposal_id=COPY, proposal_revision=4,
+            proposal_created_at=AT, proposal_updated_at=self.rows[COPY]["updated_at"], actor_id=OWNER,
             confirmation_sha256=digest(confirmation["content"]), confirmation_created_at=LATER,
-            pointer_sha256=digest(pointer["content"]), pointer_created_at=pointer["created_at"],
-            question_key=self.snap["question_key"], origin_parent_comment_id=ROOT_ID)}
+            excluded_delegation_comment_id=OTHER, question_key=self.snap["question_key"], origin_parent_comment_id=ROOT_ID)}
         return linked, download
 
     def test_linked_native_confirmation_keeps_the_original_and_reserves_at_most_once(self):
@@ -354,6 +352,9 @@ class AudioAuthorizationTest(unittest.TestCase):
         preview = self.pilot.audio_approval_check(prepared)
         self.assertEqual((preview["status"], preview["origin_ref"]), ("verified", ref(ORIGINAL)))
         self.assertEqual(self.requests, [])
+        with patch.dict(self.snap, {"native_ref": ref(OTHER)}):
+            with self.assertRaisesRegex(ValueError, "audit-only delegation"):
+                self.pilot.register(self.prepare())
         receipt = self.pilot.register(prepared)
         origin = receipt["audio_authorization"]["origin"]
         self.assertEqual((receipt["audio_authorization"]["role"],
@@ -361,7 +362,10 @@ class AudioAuthorizationTest(unittest.TestCase):
                          ("direct", ref(ORIGINAL), OWNER, LATER))
         self.assertEqual(origin["proposal"]["revision"], 4)
         self.assertNotIn("raw_text", origin["proposal"])
-        self.assertEqual(receipt["audio_authorization"]["attestation_ref"], ref(OTHER))
+        self.assertNotIn("attestation_ref", receipt["audio_authorization"])
+        core = self.pilot.confirmed_registration(receipt["target_receipt"]["target"]["registration_id"])
+        self.assertIn(ref(COPY), core["evidence_refs"])
+        self.assertNotIn(ref(OTHER), core["evidence_refs"])
         self.assertEqual(self.pilot.register(prepared), receipt)
         self.assertEqual(self.pilot.audio_approval_check(prepared)["status"], "recover_existing")
         with patch.dict(self.snap, {"question_key": "different preparation key"}):
@@ -369,7 +373,7 @@ class AudioAuthorizationTest(unittest.TestCase):
         with self.pilot.rules.transaction() as conn:
             self.assertEqual(conn.execute("SELECT origin_ref FROM fanren_audio_authorization_uses").fetchone()[0], ref(ORIGINAL))
             self.assertEqual(conn.execute("SELECT count(*) FROM fanren_audio_authorization_uses").fetchone()[0], 1)
-        linked[OTHER]["content"] += " edited"
+        linked[ORIGINAL]["content"] += " edited"
         self.assertEqual(self.pilot.audio_approval_check(prepared)["reason_code"], "source_changed")
 
     def test_linked_native_confirmation_rejects_changed_or_unbound_sources(self):
@@ -379,10 +383,8 @@ class AudioAuthorizationTest(unittest.TestCase):
             (linked, ORIGINAL, "parent_id", ROOT_ID, "source_changed"),
             (linked, ORIGINAL, "author_id", G8, "source_unverified"),
             (linked, ORIGINAL, "revision", 2, "source_changed"),
-            (linked, OTHER, "issue_id", uid(120), "source_not_found"),
-            (linked, OTHER, "author_id", G8, "source_unverified"),
-            (linked, OTHER, "parent_id", COPY, "source_changed"),
-            (linked, OTHER, "created_at", "2026-12-02T12:00:04Z", "source_changed"),
+            (self.rows, COPY, "issue_id", uid(120), "source_not_found"),
+            (self.rows, COPY, "author_id", OTHER, "source_unverified"),
             (self.rows, COPY, "revision", 5, "source_changed"),
             (self.rows, COPY, "updated_at", "2026-12-02T12:00:08Z", "source_changed"),
             (self.rows, COPY, "content", "另一份提案", "source_changed"),
@@ -396,10 +398,14 @@ class AudioAuthorizationTest(unittest.TestCase):
             self.assertEqual(self.pilot.audio_approval_check(self.prepare())["reason_code"], "source_incomplete")
         with patch.object(download, "return_value", download.return_value + "\n"):
             self.assertEqual(self.pilot.audio_approval_check(self.prepare())["reason_code"], "source_changed")
-        with patch.dict(linked[OTHER], {"created_at": AFTER, "updated_at": AFTER}), patch.dict(
-            binding[ref(ORIGINAL)], {"pointer_created_at": AFTER},
+        with patch.dict(linked[ORIGINAL], {"created_at": AFTER, "updated_at": AFTER}), patch.dict(
+            binding[ref(ORIGINAL)], {"confirmation_created_at": AFTER},
         ):
             self.assertEqual(self.pilot.audio_approval_check(self.prepare())["reason_code"], "source_time_mismatch")
+        with patch.dict(binding[ref(ORIGINAL)], {"proposal_id": OTHER}):
+            self.assertEqual(self.pilot.audio_approval_check(self.prepare())["reason_code"], "source_not_found")
+        with patch.dict(binding[ref(ORIGINAL)], {"binding_method": "same_displayed_author", "pointer_id": OTHER}):
+            self.assertEqual(self.pilot.audio_approval_check(self.prepare())["reason_code"], "source_unverified")
         with patch.dict(self.snap, {"target_version": "other-version"}):
             self.assertEqual(self.pilot.audio_approval_check(self.prepare())["reason_code"], "scope_mismatch")
         for field, value in (("voice_reference", "other"), ("transcript_sha256", "b" * 64),
@@ -412,7 +418,7 @@ class AudioAuthorizationTest(unittest.TestCase):
         linked, _ = self.linked_confirmation()
         prepared = self.prepare()
         revoke = uid(111)
-        for rows, parent, ref_id in ((self.rows, ROOT_ID, COPY), (linked, ORIGINAL, OTHER)):
+        for rows, parent, ref_id in ((self.rows, ROOT_ID, COPY), (linked, ORIGINAL, ORIGINAL)):
             with self.subTest(parent=parent), patch.dict(rows, {revoke: row(
                 revoke, OWNER, {"kind": "authorization", "state": "revoked", "approval_ref": ref(ref_id)},
                 kind="member", parent=parent, when=AFTER,
@@ -459,9 +465,12 @@ class AudioAuthorizationTest(unittest.TestCase):
             self.assertEqual(live["criterion"], self.snap["success_criteria"])
             self.assertIn(self.snap["goal_scope"], live["recheck_condition"])
             self.assertIn(ref(PREP), live["evidence_refs"])
+            self.assertIn(ref(COPY), live["evidence_refs"])
+            self.assertNotIn(ref(OTHER), live["evidence_refs"])
             core = self.pilot.confirmed_registration(identifier)
             self.assertEqual(core["previous_registration_id"], prior_id)
             self.assertEqual(core["goal"], self.pilot.confirmed_registration(prior_id)["goal"])
+            self.assertNotIn(ref(OTHER), core["evidence_refs"])
             self.assertEqual(self.pilot.register(self.prepare()), receipt)
             adoption_at = "2026-12-02T12:00:07Z"
             self.assertIsNone(self.pilot.speed_ticket(identifier))
@@ -476,6 +485,11 @@ class AudioAuthorizationTest(unittest.TestCase):
             self.pilot.rules.record(identifier, application)
             self.pilot.rules.flush(self.pilot.client)
             ticket = self.pilot.speed_ticket(identifier)
+            delegate = row(OTHER, OWNER, {}, kind="member", when=LATER, parent=ORIGINAL)
+            delegate["content"] = f"经办核查委托，参考提案 {COPY}"
+            with patch.dict(linked, {OTHER: delegate}):
+                self.assertEqual(self.pilot.speed_ticket(identifier), ticket)
+            self.assertEqual(ticket["approval_ref"], ref(ORIGINAL))
             self.assertEqual((ticket["ticket_kind"], ticket["approval_ref"], ticket["prior_registration_id"],
                               ticket["slot_ids"], ticket["adjustments"]),
                              ("native_whole_retake", ref(ORIGINAL), prior_id,

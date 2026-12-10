@@ -18,7 +18,7 @@ from audio_rework import (
 )
 from audio_exact_policy import permits as permits_private_retake
 from audio_exact_policy import permits_native_whole_retake
-from audio_authorization import AudioApprovalError, digest as approval_digest, render_approval_scope
+from audio_authorization import AudioApprovalError, NATIVE_CONFIRMATION_FORMAT, digest as approval_digest, render_approval_scope
 from audio_authorization import verify as verify_authorization
 from audio_speed_renewal import (
     authorization as speed_authorization, checked_audio_receipts, policy_receipt as speed_policy_receipt,
@@ -418,7 +418,7 @@ class Pilot:
         if site.scene != AUDIO_SCENE or not policy or not proof or proof["role"] != "direct":
             return None
         origin, scope = proof["origin"], proof["scope"]
-        if ("attestation" not in origin or "proposal" not in origin or "retake_instruction" in scope
+        if (origin.get("format") != NATIVE_CONFIRMATION_FORMAT or "proposal" not in origin or "retake_instruction" in scope
                 or origin["ref"] != site.facts["action_authorization_ref"] or scope["segments"] != [scope["line_text"]]):
             return None
         slot = f"T{scope['segment_id'][1:]}_000_{len(scope['line_text']):03d}"
@@ -464,7 +464,7 @@ class Pilot:
                     recheck_condition=f"{site.goal_scope}\n{site.recheck_condition or site.acceptance_node}",
                     evidence_refs=list(dict.fromkeys([
                         f"multica:{site.origin.instance_id}:{site.task_id}:comment:{preparation['comment_id']}",
-                        origin["ref"], origin["attestation"]["ref"], origin["proposal"]["ref"], proof["scope"]["defect_ref"],
+                        origin["ref"], origin["proposal"]["ref"], proof["scope"]["defect_ref"],
                     ])))
 
     def speed_ticket(self, identifier):
@@ -710,6 +710,14 @@ class Pilot:
             refs = [proof["poster"]["ref"], proof["origin"]["ref"]]
             if attestation := proof["origin"].get("attestation"):
                 refs.append(attestation["ref"])
+            origin = proof["origin"]
+            if origin.get("format") == NATIVE_CONFIRMATION_FORMAT:
+                excluded_id = self.policy["audio_native_confirmation_links"][origin["ref"]]["excluded_delegation_comment_id"]
+                excluded = (excluded_id, f"multica:{site.origin.instance_id}:{site.task_id}:comment:{excluded_id}")
+                if site.native_ref in excluded:
+                    raise AudioApprovalError("source_unverified", "the audit-only delegation cannot be the registration source")
+                staged["evidence_refs"] = [ref for ref in staged["evidence_refs"] if ref not in excluded]
+                refs.append(origin["proposal"]["ref"])
             if historic := proof.get("renewal", {}).get("historical_standard_ref"):
                 refs.append(historic)
             staged["evidence_refs"] = list(dict.fromkeys([*staged["evidence_refs"], *refs]))

@@ -84,7 +84,7 @@ python -m decision_service.project_rules --config "$RUN_BINDING" --checkpoint "$
 
 已发布的旧提案只有在能核真实父帖、同一份唯一附件及范围摘要时，才由宿主维护者在私有 `audio_native_proposals` 逐笔绑定评论原文、附件和范围摘要。入口用当前 Run 身份取原附件，验证作者、归属及实际字节；原批准人仍在同一父帖直接回复。保留历史评论及原批准，回复后的准备回执沿实际发生顺序留档。
 
-仅在原批准人的顶层确认及其直接回复已明确指回同卡唯一原提案、且维护方已核对历史冲突与撤销时，宿主可加一条私有 `audio_native_confirmation_links`。键用顶层确认的完整原生引用，值固定 `actor_id`、`confirmation_created_at`、`confirmation_sha256`、`pointer_id`、`pointer_created_at`、`pointer_sha256`、`proposal_id`、`proposal_revision`、`proposal_created_at`、`proposal_updated_at`、`origin_parent_comment_id` 和 `question_key`。对应提案仍须有 `audio_native_proposals` 的全文及唯一附件绑定。入口只为该引用额外读顶层确认所在的线程；提案及准备仍在原业务线程。两个本人原件必须未编辑，固定提案修订早于确认，明确指回早于实际准备。只核原话轮的原槽一次，两个线程内的结构化撤销均有效；额度仍按原确认与同候选排他预留。未绑定的顶层短答不构成批准。
+仅在维护方已独立核对原批准人顶层确认与同卡唯一、早于确认定稿的提案，且已核历史冲突与撤销时，宿主可在私有 `audio_native_confirmation_links` 下固定原证。键用顶层确认完整原生引用；值固定 `binding_method: host_verified_native_confirmation`、`actor_id`、`confirmation_created_at`、`confirmation_sha256`、`proposal_id`、`proposal_revision`、`proposal_created_at`、`proposal_updated_at`、`origin_parent_comment_id`、`question_key`，并以 `excluded_delegation_comment_id` 明列只作经办审计的代发评论。对应提案仍须有 `audio_native_proposals` 的全文及唯一附件绑定。入口实时核本人未编辑确认、具名提案、附件、时序及原槽一次；不读取经办委托来作本人见证，登记和显式目标的授权证据也不包含它。原业务及确认线程内对原确认或提案的结构化撤销仍有效。旧的同显示账号指回映射不兼容，须整条替换后再启用，不深合并。
 
 `prepared.json` 沿既有 `{"snapshot": {...}, "prepare_comment_id": "..."}`。验源执行与登记相同的原作者、线程、摘要、范围、时点和撤销校验，以只读方式查询已有额度占用。返回 `verified` 时按原入口登记，`recover_existing` 时按返回的 `registration_id` 找原账。正式登记再次对账并原子预留。同一集、原卡、工作单元和候选版即使换请示号、question key 或批准来源，也只沿一份登记恢复。
 

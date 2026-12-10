@@ -14,6 +14,12 @@ from audio_rework import SCENE, SCOPE_FIELDS, budget
 
 NATIVE_MEMBER = ("member", "user")
 PROPOSAL_INTRO = "如同意以下唯一补录范围，请直接回复「同意」。"
+NATIVE_CONFIRMATION_FORMAT = "host_verified_native_confirmation"
+NATIVE_CONFIRMATION_PIN_FIELDS = frozenset((
+    "binding_method", "actor_id", "confirmation_created_at", "confirmation_sha256", "proposal_id",
+    "proposal_revision", "proposal_created_at", "proposal_updated_at", "origin_parent_comment_id",
+    "question_key", "excluded_delegation_comment_id",
+))
 NATIVE_ASSENT = re.compile(r"(?:我)?同意[。！!.]?")
 
 
@@ -223,8 +229,11 @@ def _checked_proposal(thread, parent, expected):
     return grant, proof
 
 
-def _checked_linked_confirmation(thread, row, comments, pin, expected, before):
-    """Verify one host-pinned original confirmation and its same-member explicit pointer."""
+def _checked_linked_confirmation(thread, row, pin, expected, before):
+    """Use the host-verified original confirmation and the one pinned earlier proposal."""
+    if (not isinstance(pin, dict) or pin.keys() != NATIVE_CONFIRMATION_PIN_FIELDS
+            or pin["binding_method"] != NATIVE_CONFIRMATION_FORMAT):
+        raise AudioApprovalError("source_unverified", "the host pin must verify the original native confirmation independently")
     site = thread.site
     if (site.question_key != pin["question_key"] or site.origin.parent_comment_id != pin["origin_parent_comment_id"]
             or expected["segments"] != [expected["line_text"]] or expected["max_generation_per_segment"] != 1
@@ -232,32 +241,31 @@ def _checked_linked_confirmation(thread, row, comments, pin, expected, before):
         raise AudioApprovalError("scope_mismatch", "linked confirmation is for the original preparation and whole slot only")
     proposal_id = pin["proposal_id"]
     parent = thread.comments.get(proposal_id)
-    pointer = comments.get(pin["pointer_id"])
-    if parent is None or pointer is None or not thread.in_scope(parent):
-        raise AudioApprovalError("source_not_found", "the original proposal or explicit pointer is missing from its native thread")
-    if (row["author_id"] != pin["actor_id"] or pointer["author_id"] != row["author_id"]
-            or pointer["author_type"] != row["author_type"] or (parent["author_type"], parent["author_id"]) !=
+    if parent is None or not thread.in_scope(parent):
+        raise AudioApprovalError("source_not_found", "the pinned original proposal is missing from its native thread")
+    excluded = pin["excluded_delegation_comment_id"]
+    thread.reference(excluded)  # Validate the native comment ID; it need not exist in either thread.
+    if excluded in (row["id"], proposal_id, site.origin.parent_comment_id):
+        raise AudioApprovalError("source_unverified", "the audit-only delegation cannot serve as an authority anchor")
+    if (row["author_id"] != pin["actor_id"] or (parent["author_type"], parent["author_id"]) !=
             ("agent", thread.policy["lead_id"])):
-        raise AudioApprovalError("source_unverified", "linked confirmation, pointer or proposal has a different native author")
-    if (row.get("parent_id") is not None or pointer.get("parent_id") != row["id"] or not _unedited(pointer)
-            or parent.get("deleted_at") or parent["revision"] != pin["proposal_revision"]
-            or digest(row["content"]) != pin["confirmation_sha256"] or digest(pointer["content"]) != pin["pointer_sha256"]
+        raise AudioApprovalError("source_unverified", "linked confirmation or proposal has a different native author")
+    if (row.get("parent_id") is not None or parent.get("deleted_at") or parent["revision"] != pin["proposal_revision"]
+            or digest(row["content"]) != pin["confirmation_sha256"]
             or instant(row["created_at"]) != instant(pin["confirmation_created_at"])
-            or instant(pointer["created_at"]) != instant(pin["pointer_created_at"])
             or instant(parent["created_at"]) != instant(pin["proposal_created_at"])
             or instant(parent["updated_at"]) != instant(pin["proposal_updated_at"])):
-        raise AudioApprovalError("source_changed", "linked confirmation, pointer or proposal differs from its pinned original")
-    if not (instant(parent["created_at"]) <= instant(parent["updated_at"]) < instant(row["created_at"])
-            < instant(pointer["created_at"]) < instant(before)):
-        raise AudioApprovalError("source_time_mismatch", "the frozen proposal, confirmation, pointer and preparation are out of order")
+        raise AudioApprovalError("source_changed", "linked confirmation or proposal differs from its pinned original")
+    if not (instant(parent["created_at"]) <= instant(parent["updated_at"]) < instant(row["created_at"]) < instant(before)):
+        raise AudioApprovalError("source_time_mismatch", "the frozen proposal, confirmation and preparation are out of order")
     if (row["content"] != f"确认：**{expected['episode_id']} {expected['segment_id']}**"
-            or proposal_id not in pointer["content"] or not thread.policy.get("audio_native_proposals", {}).get(proposal_id)):
-        raise AudioApprovalError("source_incomplete", "linked confirmation needs the exact assent, explicit pointer and pinned proposal attachment")
+            or not thread.policy.get("audio_native_proposals", {}).get(proposal_id)):
+        raise AudioApprovalError("source_incomplete", "linked confirmation needs the exact assent and pinned proposal attachment")
     if thread.audio_relay_role(parent) != "project_lead":
         raise AudioApprovalError("source_unverified", "the original proposal requires the bound project lead")
     claim, proposal = _checked_proposal(thread, parent, expected)
     proposal.update(revision=parent["revision"], updated_at=parent["updated_at"], raw_text=parent["content"])
-    return claim, proposal, event(thread, pointer)
+    return claim, proposal
 
 
 def verify(thread, scope, policy, before, valid_until=None, *, frozen=None, legacy=False, load_approval=None):
@@ -278,7 +286,6 @@ def verify(thread, scope, policy, before, valid_until=None, *, frozen=None, lega
     direct = row["author_type"] in NATIVE_MEMBER and row["author_id"] in authorizers
     private = None
     proposal = None
-    attestation = None
     if legacy:
         if not direct:
             raise ValueError("historical audio grants require the original authorized member")
@@ -291,8 +298,10 @@ def verify(thread, scope, policy, before, valid_until=None, *, frozen=None, lega
         if pin is not None and not direct:
             raise AudioApprovalError("source_unverified", "linked confirmation requires the original authorized native member")
         if frozen is not None:
-            if frozen["poster"] != poster or frozen["scope"] != expected:
-                raise ValueError("frozen audio approval proof differs from its original comment or scope")
+            if frozen["poster"] != poster:
+                raise AudioApprovalError("source_changed", "frozen audio approval differs from its original comment")
+            if frozen["scope"] != expected:
+                raise AudioApprovalError("scope_mismatch", "frozen audio approval differs from its original scope")
             role = frozen["role"]
             imported = frozen.get("imported")
             external = frozen.get("external")
@@ -302,7 +311,7 @@ def verify(thread, scope, policy, before, valid_until=None, *, frozen=None, lega
             external = None
         document = thread.document(row)
         if pin is not None:
-            claim, proposal, attestation = _checked_linked_confirmation(thread, row, linked, pin, expected, before)
+            claim, proposal = _checked_linked_confirmation(thread, row, pin, expected, before)
         elif document is None:
             if not direct or role != "direct" or not NATIVE_ASSENT.fullmatch(row["content"].strip()):
                 raise AudioApprovalError("source_incomplete", "missing structured audio authorization")
@@ -322,8 +331,8 @@ def verify(thread, scope, policy, before, valid_until=None, *, frozen=None, lega
             if "approval_ref" in claim:
                 raise ValueError("a relayed source must use a bound relay account")
             origin = {**poster, "proposal": proposal} if proposal else poster
-            if attestation is not None:
-                origin["attestation"] = attestation
+            if pin is not None:
+                origin["format"] = NATIVE_CONFIRMATION_FORMAT
         elif imported is not None:
             if claim.get("authorization_source") != imported["authorization_source"]:
                 raise ValueError("imported G8 source reference does not match the original relay")
