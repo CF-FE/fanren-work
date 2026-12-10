@@ -74,6 +74,21 @@ def matches(spec, request, published):
             and all(request.get(key) == spec[key] for key in keys))
 
 
+NATIVE_WHOLE_RETAKE_COORDINATES = frozenset((
+    "workspace_id", "project_id", "issue_id", "prior_registration_id", "approval_ref", "artifact_version", "slot_id",
+))
+NATIVE_WHOLE_RETAKE_FIELDS = NATIVE_WHOLE_RETAKE_COORDINATES | {"limit"}
+
+
+def permits_native_whole_retake(config, request):
+    """Match the one protected whole-turn allowance, without coercion or defaults."""
+    return (isinstance(config, dict) and isinstance(request, dict)
+            and config.keys() == request.keys() == NATIVE_WHOLE_RETAKE_FIELDS
+            and type(config["limit"]) is type(request["limit"]) is int and config["limit"] == request["limit"] == 1
+            and all(type(config[key]) is type(request[key]) is str and config[key].strip()
+                    and config[key] == request[key] for key in NATIVE_WHOLE_RETAKE_COORDINATES))
+
+
 def ledger_key(spec, service=False):
     secret = (Path(spec["key_file"]).read_text(encoding="ascii").strip() if service
               else os.environ.get("FANREN_P005_OPS_KEY", ""))

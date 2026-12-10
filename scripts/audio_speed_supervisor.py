@@ -8,8 +8,7 @@ import re
 import sys
 from types import SimpleNamespace
 
-from audio_exact_policy import load_spec
-from audio_speed_bridge import ENTRY, ERRORS, allow_execution, need, pinned
+from audio_speed_bridge import ENTRY, ERRORS, allow_execution, check_execution_site, need, pinned
 from audio_speed_slots import SITE_KEYS, SpeedSlots, action_key, check_window, slot_request
 
 SERIAL_SHA = "645b032d80abc1d4109b69b6ca9a0ef43aea5cb4ad7d5df687a905162656a939"
@@ -57,7 +56,7 @@ class Supervisor:
         original, row = ctx.units[turn], ctx.rows[turn]
         episode_id = episode.SCOPE["episode"]
         kind = ticket.get("ticket_kind", "speed_renewal")
-        need(kind in ("speed_renewal", "private_retake"), "unknown supervised audio authority type")
+        need(kind in ("speed_renewal", "private_retake", "native_whole_retake"), "unknown supervised audio authority type")
         if kind == "private_retake":
             need(scope["segments"] == [scope["line_text"]] and request["adjustment"] == scope.get("retake_instruction"),
                  "private retake differs from the original slot and fixed instruction")
@@ -79,10 +78,13 @@ class Supervisor:
             cursor = end
         need(keys == ticket["slot_ids"] and cursor == len(original["spoken_text"]), "ticket does not preserve the original slot boundaries")
         phrase = parts[request["segment"]]
-        adjustment = request["adjustment"]
-        need(isinstance(adjustment, str) and adjustment.strip(), "missing the frozen speed adjustment")
+        if kind == "native_whole_retake":
+            instruction = original["instruct"]
+        else:
+            instruction = request["adjustment"]
+            need(isinstance(instruction, str) and instruction.strip(), "missing the frozen speed adjustment")
         unit = {**original, **phrase, "phrases": [phrase], "text_utf8_bytes": len(phrase["spoken_text"].encode("utf-8")),
-                "instruct": adjustment}
+                "instruct": instruction}
         job_ctx = SimpleNamespace(**{**vars(ctx), "units": {slot: unit}})
         serial = pinned(self.workspace / "clou99-0904/tools/dialogue_continuation.py", SERIAL_SHA)
         base = serial.base
@@ -96,7 +98,8 @@ class Supervisor:
         base.request_binding = lambda c, key, folder: {
             **base.provenance(c), **c.units[key], "schema": "fanren.speed-supervised-slot.v1", "dispatch": binding,
             "versions": c.versions, "character_id": original["identity_note"],
-            "purpose": "private_approved_retake" if kind == "private_retake" else "same_role_speed_renewal",
+            "purpose": {"private_retake": "private_approved_retake", "speed_renewal": "same_role_speed_renewal",
+                        "native_whole_retake": "native_whole_retake"}[kind],
             "method": "generate_custom_voice", "max_generation_calls": 1,
             "output": str(folder / (key + ".wav")),
         }
@@ -138,11 +141,7 @@ class Supervisor:
         if observed["status"] != "unclaimed":
             return observed
         issue = self.site["issue_id"]
-        need(self.policy.get("enable_execution") is True
-             or issue in (self.policy.get("private_approval") or {}).get("execution_issues", ())
-             or (self.policy.get("private_approval", {}).get("exact_policy_file")
-                 and load_spec(self.policy["private_approval"]["exact_policy_file"])["issue_id"] == issue),
-             "new audio execution tickets are closed on this host")
+        check_execution_site(self.policy, self.site)
         with ExitStack() as held:
             profile = self.profile(held)
             controls, core = profile[1].controls, profile[1].core

@@ -16,6 +16,19 @@ def spec():
                 origin_run="first-run", operator="leader", squad_id="squad")
 
 
+def test_native_whole_retake_mapping_fails_closed_on_shape_and_exact_values():
+    approval = dict(workspace_id='work', project_id='project', issue_id='issue', prior_registration_id='prior',
+                    approval_ref='multica:test:issue:comment:approval', artifact_version='revision',
+                    slot_id='T005_000_023', limit=1)
+    assert gate.permits_native_whole_retake(approval, dict(approval))
+    for config, request in ((None, approval), ({'audio_native_whole_retake': approval}, approval),
+                            (approval, None), (approval, dict(approval, limit=True)),
+                            (dict(approval, limit=1.0), approval), (approval, dict(approval, extra=1)),
+                            (approval, dict(approval, slot_id='T005_000_022')),
+                            (approval, {k: v for k, v in approval.items() if k != 'approval_ref'})):
+        assert not gate.permits_native_whole_retake(config, request)
+
+
 def test_original_and_negatives(spec, tmp_path):
     manifest = tmp_path / "config.json"
     manifest.write_text(json.dumps(spec))

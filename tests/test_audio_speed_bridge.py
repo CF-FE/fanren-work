@@ -4,8 +4,10 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from uuid import UUID
+from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
@@ -50,6 +52,19 @@ def speed_ticket():
                 not_before=iso(-30), expires_at=iso(120)))
 
 
+def whole_retake():
+    source = f'multica:test:{ISSUE}:comment:{uid(15)}'
+    ticket = speed_ticket()
+    ticket.update(ticket_kind='native_whole_retake', approval_ref=source, prior_registration_id=uid(16),
+                  adjustments={'0': None})
+    ticket['scope'].update(action_authorization_ref=source, line_text='接着说。', episode_id='12-02', segment_id='P014',
+                           transcript_revision='frozen', transcript_sha256='a' * 64)
+    allowance = {key: ticket[key] for key in ('workspace_id', 'project_id', 'issue_id', 'prior_registration_id',
+                                            'approval_ref', 'artifact_version')}
+    allowance.update(slot_id=SLOT, limit=1)
+    return {'audio_native_whole_retake': allowance}, ticket
+
+
 class BridgeTest(unittest.TestCase):
     def test_private_issue_gate_leaves_legacy_execution_closed_and_protects_old_slot(self):
         from audio_speed_bridge import allow_execution
@@ -62,6 +77,77 @@ class BridgeTest(unittest.TestCase):
                                (ISSUE, dict(private, unit_id=old_unit))]:
             with self.assertRaisesRegex(ValueError, 'closed'):
                 allow_execution(policy, target, ticket)
+
+    def test_whole_retake_accepts_only_pinned_source_slot_and_unmodified_turn(self):
+        from audio_speed_bridge import allow_execution
+        policy, ticket = whole_retake()
+        allow_execution(policy, ISSUE, ticket)
+        scope = ticket['scope']
+        for changed in (dict(approval_ref=f'multica:test:{ISSUE}:comment:{uid(17)}'),
+                        dict(scope=dict(scope, action_authorization_ref=ROOT)),
+                        dict(slot_ids=['T014_000_003']), dict(issue_id=SCHEDULE),
+                        dict(prior_registration_id=uid(17)), dict(indexes=[False]), dict(indexes=[0, 0]),
+                        dict(scope=dict(scope, segments=['接着', '说。'])),
+                        dict(scope=dict(scope, retake_instruction='新指令')),
+                        dict(adjustments={'0': '新指令'})):
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
+                allow_execution(policy, ISSUE, dict(ticket, **changed))
+        for other_policy, issue, product in ((dict(enable_execution=True), ISSUE, ticket),
+                                             (policy, SCHEDULE, ticket), (policy, ISSUE, speed_ticket())):
+            with self.assertRaises(ValueError):
+                allow_execution(other_policy, issue, product)
+
+    def test_whole_retake_reaches_supervisor_gate_without_enabling_other_issues(self):
+        from audio_speed_supervisor import Supervisor
+        policy, ticket = whole_retake()
+        with TemporaryDirectory() as d:
+            policy['workspace_root'] = d
+            original = Supervisor(policy, SITE)
+            other = Supervisor(policy, dict(SITE, issue_id=SCHEDULE))
+            with patch.object(original, 'profile', side_effect=ValueError('pinned profile required')):
+                with self.assertRaisesRegex(ValueError, 'pinned profile required'):
+                    original.submit(DISPATCH, lambda: ticket)
+            with self.assertRaisesRegex(ValueError, 'closed'):
+                other.submit(dict(DISPATCH, issue_id=SCHEDULE), lambda: ticket)
+
+    def test_supervisor_denies_wrong_native_source_before_reserving_slot(self):
+        from audio_speed_supervisor import Supervisor
+        policy, ticket = whole_retake()
+        ticket['scope']['action_authorization_ref'] = f'multica:test:{ISSUE}:comment:{uid(17)}'
+        controls = SimpleNamespace(token_session=lambda: {}, Mutex=lambda _: SimpleNamespace(close=lambda: None))
+        with TemporaryDirectory() as d:
+            supervisor = Supervisor(dict(policy, workspace_root=d), SITE)
+            with patch.object(supervisor, 'profile', return_value=(None, SimpleNamespace(controls=controls, core=None))):
+                with self.assertRaisesRegex(ValueError, 'protected source and slot'):
+                    supervisor.submit(DISPATCH, lambda: ticket)
+            self.assertEqual(supervisor.check()['status'], 'unclaimed')
+            self.assertFalse(supervisor.slots.checkpoint.exists())
+
+    def test_whole_retake_supervises_original_local_instruction_and_slot(self):
+        from audio_speed_slots import action_key, slot_request
+        from audio_speed_supervisor import Supervisor
+        policy, whole = whole_retake()
+        speed = dict(whole, ticket_kind='speed_renewal', adjustments={'0': '速度调整'})
+        original = dict(identity_note='C012', preset='Ryan', seed=42, spoken_text='接着说。', instruct='原冻结指令')
+        source = {'id': SLOT}
+        engine = SimpleNamespace(selection=lambda ctx, turn: {'character_id': 'C012'},
+                                 source_slot=lambda turn, row, start, end: row[(turn, start, end)])
+        episode = SimpleNamespace(engine=engine, EPISODE='12-02', FIRST_SHA='first', SCOPE=dict(
+            episode='12-02', text_version='frozen', source_sha256='a' * 64))
+        cast = SimpleNamespace(units={'014': original}, rows={'014': {('014', 0, 4): source}}, versions={})
+        with TemporaryDirectory() as d:
+            supervisor = Supervisor(dict(policy, workspace_root=d), SITE)
+            for ticket, expected in [(whole, '原冻结指令'), (speed, '速度调整')]:
+                with self.subTest(kind=ticket['ticket_kind']):
+                    record = dict(slot_request(ticket, REGISTRATION, SLOT), execution=DISPATCH, ticket=ticket,
+                                  action_key=action_key(SITE))
+                    base = SimpleNamespace(provenance=lambda _: {})
+                    with patch('audio_speed_supervisor.pinned', return_value=SimpleNamespace(base=base)):
+                        ctx, _ = supervisor.job_context((episode, cast), record)
+                    request = base.request_binding(ctx, SLOT, supervisor.directory)
+                    self.assertEqual((request['instruct'], request['spoken_text'], request['source_slot']),
+                                     (expected, original['spoken_text'], source))
+                    self.assertEqual(request['dispatch']['action_key'], action_key(SITE))
 
     def test_native_window_requires_real_end_and_exact_current_scope(self):
         from audio_speed_bridge import current_window

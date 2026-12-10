@@ -17,6 +17,7 @@ from audio_rework import (
     SCENE as AUDIO_SCENE, budget as audio_budget, project_history_enabled, scope as audio_scope, verify as verify_audio, with_project_history,
 )
 from audio_exact_policy import permits as permits_private_retake
+from audio_exact_policy import permits_native_whole_retake
 from audio_authorization import AudioApprovalError, digest as approval_digest, render_approval_scope
 from audio_authorization import verify as verify_authorization
 from audio_speed_renewal import (
@@ -412,11 +413,65 @@ class Pilot:
         else:
             thread.check_audio_authorization(audio_scope(site.facts), occurred, frozen=proof)
 
+    def _native_whole_ticket(self, site, proof):
+        policy = self.policy.get("audio_native_whole_retake")
+        if site.scene != AUDIO_SCENE or not policy or not proof or proof["role"] != "direct":
+            return None
+        origin, scope = proof["origin"], proof["scope"]
+        if ("attestation" not in origin or "proposal" not in origin or "retake_instruction" in scope
+                or origin["ref"] != site.facts["action_authorization_ref"] or scope["segments"] != [scope["line_text"]]):
+            return None
+        slot = f"T{scope['segment_id'][1:]}_000_{len(scope['line_text']):03d}"
+        if origin["proposal"]["slot_ids"] != [slot]:
+            return None
+        request = dict(workspace_id=site.workspace_id, project_id=site.project_id, issue_id=site.task_id,
+                       prior_registration_id=site.prior_registration_id, approval_ref=origin["ref"],
+                       artifact_version=site.target_version, slot_id=slot, limit=scope["max_generation_per_segment"])
+        if not permits_native_whole_retake(policy, request):
+            return None
+        return {"ticket_kind": "native_whole_retake", "approval_ref": origin["ref"],
+                "prior_registration_id": site.prior_registration_id, "slot_ids": [slot], "indexes": [0],
+                "adjustments": {"0": None}}
+
+    def _native_whole_lineage(self, conn, site):
+        previous, state = self.rules.load_site(conn, site.prior_registration_id)
+        unchanged = ("episode_id", "segment_id", "transcript_revision", "transcript_sha256", "line_text", "voice_reference")
+        parts = previous.facts.get("segments", [])
+        if (state["route"] != "v2" or previous.identity()[:5] != site.identity()[:5]
+                or previous.target_version == site.target_version or previous.sample_kind != site.sample_kind
+                or previous.unit_id_source != site.unit_id_source or previous.acceptance_node != site.acceptance_node
+                or instant(previous.observed_at) >= instant(site.observed_at) or not isinstance(parts, list)
+                or len(parts) < 2 or "".join(parts) != site.facts["line_text"]
+                or any(previous.facts.get(key) != site.facts[key] for key in unchanged)):
+            raise ValueError("whole-turn successor must link the exact previous split of the same source unit and node")
+        return previous
+
+    def _check_native_whole_failure(self, site, previous):
+        outcome = self.current(site.prior_registration_id, "/outcome")
+        target, decisive = outcome.get("target") or {}, outcome.get("decisive") or {}
+        verification = decisive.get("verification") or {}
+        if (outcome.get("status") != "not_met" or (target.get("registration_id"), target.get("project_id"),
+                target.get("artifact_version")) != (site.prior_registration_id, site.project_id, previous.target_version)
+                or verification.get("evidence_ref") != site.facts["defect_ref"]
+                or instant(decisive["recorded_at"]) >= instant(site.observed_at)):
+            raise ValueError("whole-turn successor needs its current verified predecessor failure")
+
+    @staticmethod
+    def _native_whole_target(site, previous, preparation):
+        proof = preparation["audio_authorization"]
+        origin = proof["origin"]
+        return dict(goal_id=previous.goal_scope, criterion=site.success_criteria,
+                    recheck_condition=f"{site.goal_scope}\n{site.recheck_condition or site.acceptance_node}",
+                    evidence_refs=list(dict.fromkeys([
+                        f"multica:{site.origin.instance_id}:{site.task_id}:comment:{preparation['comment_id']}",
+                        origin["ref"], origin["attestation"]["ref"], origin["proposal"]["ref"], proof["scope"]["defect_ref"],
+                    ])))
+
     def speed_ticket(self, identifier):
         identifier = uuid(identifier)
         with self.rules.transaction() as conn:
             row = conn.execute("SELECT prepare, snapshot FROM fanren_outcome_units WHERE id=?", (identifier,)).fetchone()
-            target = conn.execute("""SELECT receipt FROM fanren_outcome_outbox
+            target = conn.execute("""SELECT body, receipt FROM fanren_outcome_outbox
                 WHERE id=? AND operation='target' AND receipt IS NOT NULL""", (identifier,)).fetchone()
             reserved = conn.execute("SELECT origin_ref FROM fanren_audio_authorization_uses WHERE registration_id=?",
                                     (identifier,)).fetchone()
@@ -455,6 +510,10 @@ class Pilot:
                         or (selected.get("registration_id"), selected.get("artifact_sha256"), selected.get("slot_ids")) != (
                             slots["source_registration_id"], slots["artifact_sha256"], authorized)):
                     return None
+        elif slots := self._native_whole_ticket(site, proof):
+            if reserved is None or reserved["origin_ref"] != slots["approval_ref"]:
+                return None
+            grant_id = stable_id("fanren-native-whole-retake", [*site.identity()[:5], slots["approval_ref"], slots["slot_ids"][0]])
         else:
             return None
         applied = self.confirmed_registration(identifier)
@@ -467,6 +526,11 @@ class Pilot:
         fields = ("registration_id", "project_id", "registration_revision", "frozen_at")
         if current["status"] != "pending" or any(current["target"][k] != frozen[k] for k in fields):
             raise ValueError("the exact live target no longer matches this unexecuted speed registration")
+        if slots.get("ticket_kind") == "native_whole_retake":
+            explicit = json.loads(target["body"]).get("target")
+            if (not explicit or any(current["target"].get(key) != value for key, value in explicit.items())
+                    or current["target"].get("artifact_version") != site.target_version):
+                raise ValueError("the original explicit whole-turn target differs from the live target")
         return {"registration_id": identifier, "registration_revision": applied["revision"],
                 "target_revision": frozen["registration_revision"],
                 "workspace_id": site.workspace_id, "project_id": site.project_id, "issue_id": site.task_id,
@@ -583,9 +647,12 @@ class Pilot:
         routes = {"target": "/outcome/target", "observe": "/outcome/observations", "use": "/outcome-uses"}
         saved = []
         for row in work:
-            result = response(self.client, "POST", f"{self.root}/registrations/{identifier}{routes[row['operation']]}",
-                              json=json.loads(row["body"]))
+            body = json.loads(row["body"])
+            result = response(self.client, "POST", f"{self.root}/registrations/{identifier}{routes[row['operation']]}", json=body)
             item = result[{"target": "target", "observe": "observation", "use": "use"}[row["operation"]]]
+            explicit = body.get("target") if row["operation"] == "target" else None
+            if explicit and any(item.get(key) != value for key, value in explicit.items()):
+                raise ValueError("the online receipt does not freeze the exact explicit audio target")
             if (item["registration_id"], item["project_id"]) != (identifier, self.policy["project_id"]):
                 raise ValueError("service acknowledgement has different pilot scope")
             with self.rules.transaction() as conn:
@@ -648,7 +715,9 @@ class Pilot:
             staged["evidence_refs"] = list(dict.fromkeys([*staged["evidence_refs"], *refs]))
         selected = raw.get("source_reference")
         project_history = project_history_enabled(self.rules, site)
+        native_whole = self._native_whole_ticket(site, proof)
         with self.rules.transaction() as conn:
+            native_prior = self._native_whole_lineage(conn, site) if native_whole else None
             old = conn.execute("SELECT 1 FROM fanren_outcome_units WHERE id=?", (identifier,)).fetchone()
             if old:
                 saved_prepare, saved_selection, saved_snapshot = self.state(conn, identifier)
@@ -664,6 +733,8 @@ class Pilot:
                 if project_history:
                     staged = with_project_history(conn, identifier, staged, raw["snapshot"])
         if saved_snapshot is None:
+            if native_prior is not None:
+                self._check_native_whole_failure(site, native_prior)
             self.recall(raw)
             if selected is not None:
                 if selected["project_id"] != site.project_id:
@@ -679,7 +750,9 @@ class Pilot:
                     "evidence_refs": prior["observation"]["evidence_refs"],
                 }
             with self.rules.transaction() as conn:
-                if site.prior_registration_id is not None:
+                if native_prior is not None:
+                    self.check_speed_successor(conn, site, identifier, preparation)
+                elif site.prior_registration_id is not None:
                     previous, state = self.rules.load_site(conn, site.prior_registration_id)
                     if (state["route"] != "v2" or previous.identity()[:5] != site.identity()[:5]
                             or previous.target_version == site.target_version
@@ -700,7 +773,11 @@ class Pilot:
                 if authorization := preparation.get("audio_authorization"):
                     self.reserve_audio_proof(conn, identifier, site, authorization)
             saved_snapshot = staged
-        result = self.rules.register(saved_snapshot)
+        # The ledger freezes the predecessor's lineage identity. The pilot
+        # snapshot and explicit target retain the new, approved execution scope.
+        ledger_snapshot = saved_snapshot if native_prior is None else dict(
+            saved_snapshot, goal_scope=native_prior.goal_scope, success_criteria=native_prior.success_criteria)
+        result = self.rules.register(ledger_snapshot)
         if result["route"] != "v2":
             raise ValueError("the installed binding does not enable this new unit")
         self.rules.flush(self.client, retry_feedback=True)
@@ -713,7 +790,10 @@ class Pilot:
         if known is None and frozen is None:
             raise ValueError("registration receipt is pending; retry the same snapshot before execution")
         if known is None:
-            self.stage(identifier, "target", 1, {"registration_revision": frozen["revision"]})
+            body = {"registration_revision": frozen["revision"]}
+            if native_prior is not None:
+                body["target"] = self._native_whole_target(site, native_prior, preparation)
+            self.stage(identifier, "target", 1, body)
         self.flush(identifier)
         with self.rules.transaction() as conn:
             receipt = conn.execute("""SELECT receipt FROM fanren_outcome_outbox
@@ -794,7 +874,7 @@ class Pilot:
                 or instant(application["observed_at"]) != instant(adoption_at) or adoption_ref not in application["evidence_refs"]
                 or instant(action["occurred_at"]) != instant(execution_at) or execution_ref not in action["evidence_refs"]
                 or (verified["subject_ref"]["task_id"], verified["subject_ref"]["unit_id"], verified["goal"]["goal_id"],
-                    verified["artifact_version"]) != (site.task_id, site.unit_id, site.goal_scope, verification["artifact_version"])):
+                    verified["artifact_version"]) != (site.task_id, site.unit_id, applied["goal"]["goal_id"], verification["artifact_version"])):
             raise ValueError("the native receipts do not match the original application and verification registration")
         body = {"revision": raw["revision"], "application_registration_revision": applied["revision"],
                 "application_event_id": application["event_id"], "application_revision": application["revision"],

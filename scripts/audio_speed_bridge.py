@@ -17,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 ENTRY = Path(__file__).resolve()
 sys.path.insert(0, str(HERE))  # This entry and its sibling modules are installed together by the host publisher.
 from audio_exact_policy import (episode_binding, ledger_key, load_spec, local_state, permits as permits_private_retake,
-                                state as native_policy_state)
+                                permits_native_whole_retake, state as native_policy_state)
 from audio_speed_slots import (SITE_KEYS, action_key, answer_ticket, check_request, check_window,
                                request_ticket, valid_uuid, verify_ticket_reply)
 
@@ -155,9 +155,21 @@ def project_issue(cli, site, identifier):
          "native Issue is outside the project binding")
 
 
+def check_execution_site(policy, site):
+    native_retake = policy.get("audio_native_whole_retake")
+    private = policy.get("private_approval") or {}
+    issue = site["issue_id"]
+    need(policy.get("enable_execution") is True
+         or issue in private.get("execution_issues", ())
+         or (permits_native_whole_retake(native_retake, native_retake)
+             and all(native_retake[key] == site[key] for key in ("workspace_id", "project_id", "issue_id", "slot_id")))
+         or (private.get("exact_policy_file") and load_spec(private["exact_policy_file"])["issue_id"] == issue),
+         "new audio execution tickets are closed on this host")
+
+
 def allow_execution(policy, issue, ticket):
     kind = ticket.get("ticket_kind", "speed_renewal")
-    need(kind in ("speed_renewal", "private_retake"), "unknown supervised audio authority type")
+    need(kind in ("speed_renewal", "private_retake", "native_whole_retake"), "unknown supervised audio authority type")
     if kind == "private_retake":
         scoped = policy.get("private_approval") or {}
         slots = ticket.get("slot_ids", [])
@@ -180,6 +192,23 @@ def allow_execution(policy, issue, ticket):
                 need(confirmed[0] == "published" and type(ticket.get("win_episode_revision")) is int
                      and ticket["win_episode_revision"] == confirmed[1],
                      "Win supervisor episode binding is inactive or stale")
+    elif kind == "native_whole_retake":
+        slots, indexes, scope = (ticket.get(key) for key in ("slot_ids", "indexes", "scope"))
+        need(isinstance(slots, list) and len(slots) == 1 and isinstance(indexes, list) and len(indexes) == 1
+             and type(indexes[0]) is int and indexes[0] == 0 and isinstance(scope, dict),
+             "native whole retake requires one original slot at index zero")
+        source, text = ticket.get("approval_ref"), scope.get("line_text")
+        request = dict(workspace_id=ticket.get("workspace_id"), project_id=ticket.get("project_id"),
+                       issue_id=ticket.get("issue_id"), prior_registration_id=ticket.get("prior_registration_id"),
+                       approval_ref=source, slot_id=slots[0], artifact_version=ticket.get("artifact_version"),
+                       limit=scope.get("max_generation_per_segment"))
+        need(request["issue_id"] == issue and permits_native_whole_retake(policy.get("audio_native_whole_retake"), request)
+             and scope.get("action_authorization_ref") == source,
+             "native whole retake does not match the protected source and slot")
+        need(isinstance(text, str) and text.strip() and scope.get("segments") == [text]
+             and ticket.get("adjustments") == {"0": None}
+             and "retake_instruction" not in scope and "speed_adjustments" not in scope,
+             "native whole retake must preserve the complete original text without instruction overrides")
     else:
         need(policy.get("enable_execution") is True, "new speed execution tickets are closed on this host")
 
@@ -341,11 +370,7 @@ def main(argv=None):
         if args.action == "check":
             return subprocess.run([*command, *windows_command(policy, remote)], stdin=subprocess.DEVNULL,
                                   env=bridge.ssh_env(), timeout=45).returncode
-        need(policy.get("enable_execution") is True
-             or site["issue_id"] in (policy.get("private_approval") or {}).get("execution_issues", ())
-             or (policy.get("private_approval", {}).get("exact_policy_file")
-                 and site["issue_id"] == load_spec(policy["private_approval"]["exact_policy_file"])["issue_id"]),
-             "new audio execution tickets are closed on this host")
+        check_execution_site(policy, site)
         _, run, owner = bridge.task_identity()
         need(owner == policy["owner_id"] and valid_uuid(args.comment), "use the original project-owner Run and dispatch comment")
         expected = dict(site, run_id=run, comment_id=args.comment)
