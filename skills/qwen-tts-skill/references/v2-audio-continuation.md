@@ -7,7 +7,8 @@
 凡人负责人在 mac-work 原卡 Run 使用 `root=$HOME/.config/decision-service/fanren-cover`。先用 `python3 -I -B "$root/audio-speed-bridge/audio_speed_bridge.py" mac profiles 原卡UUID` 核启用时间、原槽、台本和声线。仅接续已接入的同词同声整槽，每个合格来源至多一回。旧登记和专票沿原号核账。新增优化版本沿下列入口续办，免逐版发布。
 
 - 已有逐笔批准时，读原批准和前序执行。沿原线程准备，保留前序登记号、目标版本、原声线和冻结指令。用同一份输入走 `"$root/run" audio-approval-check`，核 `verified` 及 `managed_ticket.status=eligible_before_registration`，再走原 `pilot-register`、具名采用、`record`。已有登记直接恢复。仅有批准且缺额度时不启动。
-- 常设语速许可须有同版独审、可核实测和当前直接结果 `not_met`。收到 `FANREN-CYCLE/1 renew` 后，依据该版实测和语境写新演绎提示到工作目录，执行 `"$root/audio-cycle" renew 上一版登记UUID --direction-file UTF8文件`。工具按前序找唯一后继，核原授权，办准备、登记及采用；未选择返工时按真实决策处理。其他缺陷不借用语速额度。
+- 常设语速续录前先用 `"$root/audio-cycle" recheck 当前退件登记UUID` 只读复测。按项目现行下限比对同版原 WAV 和同范围前序原音，保留原冻结判定。收到 `FANREN-CYCLE/1 listen` 或 `listening_required` 时只处理返回的达标登记与附件，核原卡有无同版听核在途或回件，已有听核交接只核账。沿原卡由原审核者补听原词截词、声线、语义、相邻对白和技术项，记录实听覆盖与待证，再由负责人签认。不得新领额、续录、覆盖历史回执或自动装配。
+- 仅在复测返回 `below_minimum` 且同版独审、当前直接结果 `not_met`、原授权和额度均有效时，按 `FANREN-CYCLE/1 renew` 写实质调整后的演绎指令，执行 `"$root/audio-cycle" renew 当前退件登记UUID --direction-file UTF8文件`。命令会重核原链，按唯一后继继续。缺件、口径不明或账不符时核原号，禁止绕过复测重录。其他缺陷不借用语速额度。
 - 已采用时用 `"$root/audio-cycle" resume 本版登记UUID`。遇 `waiting_window`，本人沿 11-05 原 GPU0 排程核在途并按本 Run、本登记、目标修订和槽取得实窗，再执行同一 resume。冲突时沿原归窗事件接回。在途或结果未知只查原认领和 Job，禁止改号再录。完成后及时归窗。
 - 生产者在同一 Run 先发同版结构化 execution 和实际 WAV，再从该执行线程具名交原定独审。审核者使用默认工作目录核原附件摘要和实测，回同版 verification 并交回原负责人。负责人补原结果和 pilot-observe。通过即停止优化。授权撤回、额度用尽、范围变化、证据矛盾只报具体缺项。
 - 原登记器在采用或结果确认后检查一次性唤醒。当前 Run 能办的继续办，收尾唤醒先对账。触发失败用 `"$root/audio-cycle" after 登记UUID` 补查，已有同源唤醒不另派。无须重复请示或另开录音任务。新槽首次接入、换声线或能力改变才交维护者处理。
