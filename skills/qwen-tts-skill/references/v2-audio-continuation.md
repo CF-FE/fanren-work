@@ -21,6 +21,8 @@
 
 接手和恢复时从 Skill 根执行 `python3 -IB scripts/audio_return.py 项目UUID 原卡UUID 触发评论UUID 本环节经办AgentUUID --current 当前RunUUID`。read_back 读列出的原回帖、作者及 Run，进度帖只算进度；in_flight 沿在途等待；continue_here 由当前 Run 办；reconcile、缺件或异常先查原线程与在途。该检查只定位同触发的交接，跨帖、总卡、换任和其他在途须核原件。任何输出都不授予发送或采用权。
 
+从原审核评论开始查。triggers 含原帖和直接具名补帖，runs 同时检查触发及补充投递。phase 为 running 或 waiting 时沿在途，run_without_reply、multiple_runs 或 reply_unverified 时核对原号，reply_linked 仅证明有对应 Run 的回件。核收需读正文和原登记。Mac 负责人先设 `root=$HOME/.config/decision-service/fanren-cover`，再用 `IFS= read -r selected < "$root/production/active" && python3 -IB "$root/production/$selected/production_cycle/entry.py" inspect-result 原登记UUID`。分别核登记结果、观察及待送。此命令只读本地回执，不核实时授权；缺观察先查线上原号，不重复生产。
+
 1. 按原卡、槽、版本、WAV 摘要、检查项、标准及覆盖区间复用听证。上下文变更只重核受影响的接话、时序等。常规沿技术实测与模型独审，实质分歧只补争议段。保留原定真人、独立性及指定签认要求，已满足不重复听。
 2. 有权人明确采用时核原提案、身份、同版范围和撤回。已确认的范围直接核收，不要求为格式重述。转达保留原来源和转达人，不能补写逐项结论。源音采用按原索引和装配权限继续；摘段采用只覆盖该段。已具备证据就进入下一关，未达硬条件只补具体缺项。
 3. 质量允许带保留交签时，附同版包摘要、听证范围、分歧、未验项和回件位置，沿原总卡或单集回程一次送签。已送签只核原号。签认后负责人核指定人、版本、摘要与限定范围，按权限回填原单集和总卡并读回；拒绝或范围不明只办明确缺项。限定内签不推导全项通过或发布。已回填不重复计数。不得仅因分歧重录或借用旧额度。
