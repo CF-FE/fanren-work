@@ -37,9 +37,22 @@ def original_marker(thread, row):
 
 def outbound_scope(thread):
     site = thread.site
-    scopes = [window["caller_scope"] for window in thread.policy.get("service_windows", [])
-              if (window["project_id"], window["scene_id"], window["sample_kind"]) ==
-                 (site.project_id, site.scene, site.sample_kind)]
+    windows = thread.policy.get("service_windows")
+    if isinstance(windows, dict):
+        if any(not isinstance(row, dict) or row.get("scene_id") != scene
+               for scene, row in windows.items()):
+            raise ValueError("service_windows scene key differs from its binding")
+        windows = list(windows.values())
+    if not isinstance(windows, list):
+        raise ValueError("service_windows must be a list or a scene mapping")
+    fields = ("project_id", "scene_id", "sample_kind")
+    scopes = []
+    for row in windows:
+        if not isinstance(row, dict) or any(not isinstance(row.get(k), str) or not row[k].strip()
+                                            for k in fields):
+            raise ValueError("invalid service_windows binding")
+        if tuple(row[k] for k in fields) == (site.project_id, site.scene, site.sample_kind):
+            scopes.append(row.get("caller_scope"))
     if len(scopes) != 1 or not isinstance(scopes[0], str) or not scopes[0].strip():
         raise ValueError("report attestation requires one bound service caller scope for this scenario")
     return scopes[0]

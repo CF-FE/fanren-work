@@ -138,3 +138,28 @@ def test_proxy_requires_frozen_owner_delegation_and_dot_requires_real_original(o
     assert proved["delegation_reference"] == f.thread.reference(approved["id"])
     report["source_task_id"] = f.runs[0]["id"]  # A report requires the native author's same-Issue Run.
     assert signed(f)["native_reporter"] is None
+
+
+@pytest.mark.parametrize("scene", ["cover.internal_review", "audio.targeted-rework"])
+def test_scene_map_and_list_sign_same_receipt(original_thread, scene):
+    f = original_thread
+    f.thread.site.scene = scene
+    row, = f.thread.policy["service_windows"]
+    row["scene_id"] = scene
+    expected = signed(f)
+    other = "audio.targeted-rework" if scene == "cover.internal_review" else "cover.internal_review"
+    f.thread.policy["service_windows"] = {
+        other: dict(row, scene_id=other, caller_scope="other"), scene: row,
+    }
+    assert expected and signed(f) == expected
+
+
+def test_bad_windows_cannot_sign(original_thread):
+    f = original_thread
+    row, = f.thread.policy["service_windows"]
+    for bad in (None, "scene", {}, [row, row], [42], {row["scene_id"]: "bad"},
+                {"unrelated": row}, [dict(row, caller_scope=" ")], [dict(row, project_id="other")],
+                [dict(row, sample_kind="exercise")], [dict(row, scene_id="other")]):
+        f.thread.policy["service_windows"] = bad
+        with pytest.raises(ValueError):
+            signed(f)
