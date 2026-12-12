@@ -54,7 +54,7 @@ def normalize_standard(standard):
     return normalized
 
 
-def measure_wav(path, *, standard, frozen_units, verified_units=None):
+def measure_wav(path, *, standard, frozen_units, verified_units=None, low_runs=None):
     """Measure this exact mono PCM16 artifact using the caller's frozen standard.
 
     The caller can provide a same-version verified count. A text count provides
@@ -81,7 +81,7 @@ def measure_wav(path, *, standard, frozen_units, verified_units=None):
     samples = array.array("h", pcm)
     if sys.byteorder != "little":
         samples.byteswap()
-    start, end = _effective_range(samples, rate, standard["detector"])
+    start, end = _effective_range(samples, rate, standard["detector"], low_runs)
     frames = end - start
     ratio = None
     if frames:
@@ -100,7 +100,7 @@ def measure_wav(path, *, standard, frozen_units, verified_units=None):
     }
 
 
-def _effective_range(samples, rate, detector):
+def _effective_range(samples, rate, detector, low_runs=None):
     threshold = Fraction(detector["threshold_pcm16"])
     if detector["kind"] == "sample_peak":
         first = next((i for i, val in enumerate(samples) if abs(val) > threshold), None)
@@ -108,6 +108,15 @@ def _effective_range(samples, rate, detector):
             return 0, 0
         last = next(i for i in range(len(samples) - 1, first - 1, -1)
                     if abs(samples[i]) > threshold)
+        if low_runs is not None:
+            start = None
+            for index in range(first, last + 1):
+                if abs(samples[index]) <= threshold:
+                    if start is None:
+                        start = index
+                elif start is not None:
+                    low_runs.append((start, index))
+                    start = None
         return first, last + 1
     step, remainder = divmod(rate * detector["window_ms"], 1000)
     if not step or remainder:
@@ -124,6 +133,8 @@ def _effective_range(samples, rate, detector):
         if active:
             if first is None:
                 first = index
+            elif low_runs is not None and index > last:
+                low_runs.append((last, index))
             last = index + len(window)
     return (0, 0) if first is None else (first, last)
 
