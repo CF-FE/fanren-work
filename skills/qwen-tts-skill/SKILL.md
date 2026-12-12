@@ -25,6 +25,8 @@ description: 为凡人演义说书二创项目维护外置角色声线与旁白�
 
 制作前可按[参数化表演与回执](references/voice-direction.md)生成角色基线和单句控制，随原 plan 核最终 instruct。制作后可从同一 Run、缓存和 WAV 读回实际模型设置、指令和原音摘要。已有冻结件沿原版本办理。
 
+凡人音频收到听核、采用、质量汇总或验收回件时，当轮按[听核、采用与验收回程](references/v2-audio-continuation.md)核原交接，复用同版结论，具名交还原主责接续到限定签认及回填。
+
 采用源位发生变化时，凡人项目负责人沿原评论上传并读回装配索引，再用[单集音频 V2 接续](references/v2-audio-continuation.md)的 audio_index_rollup.py 核回篇章原行。若途中断开就沿同一附件继续；续制合同、宿主发布和真实领窗各按原入口核证。
 
 ## 执行
