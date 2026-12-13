@@ -29,6 +29,10 @@ target_seconds 按项目目标区间计算，project_max_seconds 仅指现行兜
 
 由负责人把核过的草稿写入待冻结的 instruct 或 retake_instruction。已有批准的指令和音频范围保持原样。正式执行前核对实际解析的指令；有授权和剩余额度时才走原入口。执行后按同口径比较实际时长、词句、语气、声线与接话，先验一个完整话轮。没有录制额度时只留草稿，不调模型、不排窗。
 
+受管生成可调用 `plan_generation`，同一次计算生成指引与 token 上限。输入为冻结台词、字数、本槽表演意图、原有角色请求及已发布的模型资源配置。原角色请求与本槽配置的角色、声线、种子、语言、模型和模型版本保持一致。角色策略沿已核请求中的 `role_style` 继承语气和停连标签，本槽按场景微调。旧台词及旧演绎指令保留在来源记录。本槽指令只承载角色和场景，统一的速度、意群和整轮提醒由规划器产生。
+
+返回 `fanren.audio-generation-plan.v1`、策略摘要、文本摘要、实际指引、完整生成参数和 `token_budget`。目标语速决定指令中的时长。硬截断预算另给停连、尾音、终止标记留余量。按当前底线反算有效时长，再取其 1.4 倍加 0.5 秒作为希望保留的原音容量，便于把字词齐全、停顿偏长的结果交回修复。Qwen 12.5 Hz 下，一个 token 留作终止，480 的可播放预算约 38.32 秒。短句保留至少 128 个 token 和 10 秒容量。受管硬上限与原请求的上限取较小值。必要预算超出上限时返回 `resource_limit`，在领取前处理。若只缺额外余量，计划保持可用并标记 `recovery_reserve_limited`。可用计划随原请求一并冻结，实际整轮调用仍沿原授权和额度。
+
 ## 首件与余批
 
 首件采用与同类余批放行各有一个判断。首件原音达标、词句已核实且已采用，照原计划续制。首件原音偏慢时，负责人可采用合格的修后 WAV，再从原计划和额度开放一条有代表性的同角色完整对白。放行余批前读回代表句的原音达标结果和词句证据。可沿用同版本已完成、已核过的代表句。首件缺证据、首件低速且未采用修后成品，或词句有已知缺陷时，沿原卡补证或修复。
@@ -74,3 +78,10 @@ python dialogue_pace.py eligible --snapshot SNAPSHOT.json
 适配器将采用回执解读为该代表槽 `receipts` 条目中的 `adopted_version`、`adopted_sha256`、`adoption_ref` 和 `voice_binding`。原 WAV 与修后 WAV 按现行标准分别测量，放在 `raw` 与 `edited`。所选版本的 `count_basis` 使用 `verified_performance`，实读 `unit_count` 与冻结槽的 `frozen_units` 一致。选择原音时直接从 `raw` 取实测。旧原音的历史结果保留原件和原读回。
 
 适配器负责从原卡复核作者、冻结范围、具体版本与撤回状态。缺证或冲突保持等待，已知缺陷进入修复分支。只有授权目标与原生 `ready_ids` 的交集可返回，原领取权限、余额、资源窗及互斥仍由现有受管入口逐次核实。
+
+
+### 整体试听认可用作业务参照
+
+有权批准人可对具体组的同版片段作整体试听取舍，并一次核定各目标槽的音频范围。适配器沿具名原件读回批准范围和撤回状态。组记录传 `mode: approved_reference`、`authorization_status: approved`、`authority_ref`、原负责人回执 `owner_ref`、`maximum_attempts: 1`，并按原计划列唯一的 `target_slot_ids`。代表槽和各目标槽的可信计划行提供相同的 `continuation_scope` 与 `voice_binding`。前者与组记录的 `scope` 对齐，包括 `project_id`、`issue_id`、`text_version`、`owner_id` 及 `scene: audio.continuation-contract`。声线绑定使用该组已核的原生参数。撤回或范围有变化时，保持原槽等待。
+
+`review` 记录同版本、同 WAV 摘要、试听回执和 `overall: accepted`。已有采用件填 `reference_use: adopted`，沿原采用字段核实。仅作参照的片段填 `reference_use: reference_only`，用组记录的 `reference_ref` 对齐 `receipts` 中的 `reference_ref`、`reference_version` 和 `reference_sha256`。装配采用沿原账。音频须按当前标准达到底线，允许保留 `text_estimate`，已经证实的缺陷仍待处理。通过后返回 `approved_reference_pass`。实际生成沿原入口逐槽检查权限、余额和可领状态，产物逐件验收。

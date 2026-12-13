@@ -233,6 +233,79 @@ class PaceReleaseTest(unittest.TestCase):
             self.assertEqual(result["eligible_slot_ids"], ["parallel"])
             self.assertEqual(result["groups"]["speaker-a"]["status"], "repair_required")
 
+    def business_reference(self, *, reference_only=False):
+        receipts, release = self.authorized_representative(
+            source_status="meets_minimum" if reference_only else "below_minimum")
+        item = receipts["representative"]
+        scope = dict(project_id="project", issue_id="issue", text_version="v2",
+                     scene="audio.continuation-contract", owner_id="owner")
+        for row in self.plan:
+            row["continuation_scope"] = dict(scope)
+        release.update(mode="approved_reference", scope=scope, owner_ref="owner-acceptance",
+                       authorization_status="approved", maximum_attempts=1,
+                       reference_use="reference_only" if reference_only else "adopted")
+        release["review"] = dict(version=release["version"], artifact_sha256=release["artifact_sha256"],
+                                 reference="approved-listening", overall="accepted")
+        selected = item["raw" if reference_only else "edited"]
+        selected["count_basis"] = "text_estimate"
+        if reference_only:
+            item.update(reference_sha256=release["artifact_sha256"], reference_version=release["version"],
+                        reference_ref="owner-reference", adopted_sha256="d" * 64, adopted_version="old-v1")
+            release["reference_ref"] = "owner-reference"
+            del release["adoption_ref"]
+        return receipts, release
+
+    def test_explicit_overall_acceptance_permits_adopted_or_reference_only_with_measured_floor(self):
+        for reference_only in (False, True):
+            with self.subTest(reference_only=reference_only):
+                receipts, release = self.business_reference(reference_only=reference_only)
+                item = receipts["representative"]
+                state = self.check(receipts, representative_releases={"speaker-a": release})
+                self.assertEqual(state["groups"]["speaker-a"]["status"], "approved_reference_pass")
+                self.assertEqual(state["eligible_slot_ids"], ["long", "parallel"])
+                state = self.check(receipts, ready=["short"], representative_releases={"speaker-a": release})
+                self.assertEqual(state["eligible_slot_ids"], [])
+                if reference_only:
+                    self.assertEqual(item["adopted_sha256"], "d" * 64)
+
+    def test_business_reference_requires_original_scope_owner_and_single_attempt(self):
+        for delta in (
+            {"authorization_status": "withdrawn"}, {"revoked": True}, {"withdrawn": True},
+            {"owner_ref": ""}, {"maximum_attempts": 2}, {"maximum_attempts": True},
+            {"reference_use": "unbound"}, {"authority_ref": ""}, {"mode": "unknown"},
+            {"scope": {"scene": "audio.targeted-rework"}}, {"target_slot_ids": ["long", "short", "long"]},
+        ):
+            with self.subTest(delta=delta):
+                receipts, release = self.business_reference()
+                release.update(delta)
+                actual = self.check(receipts, representative_releases={"speaker-a": release})
+                self.assertEqual(actual["eligible_slot_ids"], ["parallel"])
+                self.assertEqual(actual["groups"]["speaker-a"]["status"], "awaiting_representative_evidence")
+        receipts, release = self.business_reference()
+        self.plan[2]["continuation_scope"]["owner_id"] = "different-owner"
+        self.assertEqual(self.check(receipts, representative_releases={"speaker-a": release})["eligible_slot_ids"],
+                         ["parallel"])
+
+    def test_overall_acceptance_cannot_erase_known_defect_or_lower_current_pace(self):
+        for change in ("known_defect", "low_pace", "old_measurement", "different_reference", "unclear_choice"):
+            with self.subTest(change=change):
+                receipts, release = self.business_reference(reference_only=True)
+                item = receipts["representative"]
+                if change == "known_defect":
+                    release["review"]["words"] = "defect"
+                elif change == "low_pace":
+                    item["raw"].update(effective_frames=1200, actual_ratio_bps=7500)
+                elif change == "old_measurement":
+                    item["raw"]["standard"] = {**self.spec, "minimum_ratio_bps": 8000}
+                elif change == "different_reference":
+                    item["reference_sha256"] = "f" * 64
+                else:
+                    release["review"]["overall"] = "pending"
+                result = self.check(receipts, representative_releases={"speaker-a": release})
+                self.assertEqual(result["eligible_slot_ids"], ["parallel"])
+                expected = "repair_required" if change in ("known_defect", "low_pace") else "awaiting_representative_evidence"
+                self.assertEqual(result["groups"]["speaker-a"]["status"], expected)
+
     def test_first_awaits_adoption_and_original_evidence(self):
         self.assertEqual(self.check({})["eligible_slot_ids"], ["parallel"])
         first = self.receipt("below_minimum", adopted=False)

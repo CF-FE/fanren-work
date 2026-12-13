@@ -212,11 +212,32 @@ def _representative(rows, explicit_id):
     return min(rows, key=lambda row: abs(2 * row["frozen_units"] - median_twice))["slot_id"]
 
 
+def _reference_scope_error(release, plan_rows):
+    """Check the normalized scope against the host's original plan."""
+    scope = release.get("scope")
+    if (not isinstance(scope, dict) or scope.get("scene") != "audio.continuation-contract"
+            or any(not isinstance(scope.get(field), str) or not scope[field].strip()
+                   for field in ("project_id", "issue_id", "text_version", "owner_id"))
+            or any(row.get("continuation_scope") != scope for row in plan_rows)):
+        return "business reference authorization differs from the original continuation scope"
+    if (release.get("authorization_status") != "approved"
+            or release.get("revoked", False) is not False or release.get("withdrawn", False) is not False):
+        return "business reference authorization is missing or withdrawn"
+    if (not isinstance(release.get("owner_ref"), str) or not release["owner_ref"].strip()
+            or type(release.get("maximum_attempts")) is not int or release["maximum_attempts"] != 1):
+        return "owner receipt and one attempt per target are required"
+    return None
+
+
 def _representative_release(release, first, rows, receipts, standard, explicit):
     """Validate a host-verified authorization scoped to exact native slots."""
     awaiting = "awaiting_representative_evidence"
     if not isinstance(release, dict):
         return awaiting, set(), None, "missing or invalid representative authorization"
+    mode = release.get("mode", "verified_representative")
+    if mode not in ("verified_representative", "approved_reference"):
+        return awaiting, set(), None, "unknown representative mode"
+    business_reference = mode == "approved_reference"
     representative = release.get("slot_id")
     plan = {row["slot_id"]: row for row in rows}
     if (not isinstance(first, str) or not first or not isinstance(representative, str) or representative == first
@@ -235,20 +256,30 @@ def _representative_release(release, first, rows, receipts, standard, explicit):
     if (not isinstance(voice, str) or not voice.strip()
             or any(plan[slot].get("voice_binding") != voice for slot in [representative, *target_ids])):
         return awaiting, set(), representative, "representative and targets must share the authorized voice binding"
+    reference_use = "adopted"
+    if business_reference:
+        scope_error = _reference_scope_error(release, [plan[slot] for slot in [representative, *target_ids]])
+        if scope_error:
+            return awaiting, set(), representative, scope_error
+        reference_use = release.get("reference_use")
+        if reference_use not in ("adopted", "reference_only"):
+            return awaiting, set(), representative, "business reference use must be explicit"
+    adoption_or_ref = "reference_ref" if reference_use == "reference_only" else "adoption_ref"
     if any(not isinstance(release.get(field), str) or not release[field].strip()
-           for field in ("version", "adoption_ref", "authority_ref")):
-        return awaiting, set(), representative, "version, adopted receipt and group authorization are required"
+           for field in ("version", adoption_or_ref, "authority_ref")):
+        return awaiting, set(), representative, "version, adopted or reference receipt and group authorization are required"
     if any(not isinstance(release.get(field), str) or not re.fullmatch(r"[0-9a-f]{64}", release[field])
            for field in ("raw_sha256", "artifact_sha256")):
-        return awaiting, set(), representative, "original and adopted WAV digests are required"
+        return awaiting, set(), representative, "original and selected WAV digests are required"
 
     receipt = receipts.get(representative)
     if not isinstance(receipt, dict):
-        return awaiting, set(), representative, "representative has no adopted receipt"
+        return awaiting, set(), representative, "representative has no adopted or reference receipt"
+    prefix = "reference" if reference_use == "reference_only" else "adopted"
     if any(receipt.get(key) != release[field] for key, field in (
-            ("adopted_sha256", "artifact_sha256"), ("adopted_version", "version"),
-            ("adoption_ref", "adoption_ref"), ("voice_binding", "voice_binding"))):
-        return awaiting, set(), representative, "adopted version, digest or voice binding differs"
+            (prefix + "_sha256", "artifact_sha256"), (prefix + "_version", "version"),
+            (adoption_or_ref, adoption_or_ref), ("voice_binding", "voice_binding"))):
+        return awaiting, set(), representative, f"{prefix} version, digest or voice binding differs"
 
     raw = receipt.get("raw")
     artifact = release["artifact_sha256"]
@@ -261,17 +292,21 @@ def _representative_release(release, first, rows, receipts, standard, explicit):
     review = release.get("review")
     fields = ("words", "voice", "seams", "representative")
     if not isinstance(selected, dict) or selected.get("artifact_sha256") != artifact:
-        return awaiting, set(), representative, "adopted WAV measurement missing or mismatched"
+        return awaiting, set(), representative, "selected WAV measurement missing or mismatched"
     if (not isinstance(review, dict) or review.get("artifact_sha256") != artifact
             or review.get("version") != release["version"]
             or not isinstance(review.get("reference"), str) or not review["reference"].strip()):
-        return awaiting, set(), representative, "review is not bound to the adopted WAV and version"
+        return awaiting, set(), representative, "review is not bound to the selected WAV and version"
     completeness = receipt.get("edited_completeness" if is_edited else "completeness")
     speed = _measured(selected, standard, plan[representative]["frozen_units"])
     if (_completeness(raw, receipt.get("completeness")) == "defect"
             or _completeness(selected, completeness) == "defect" or speed == "below_minimum"
-            or any(review.get(key) in ("defect", "fail", "failed", "not_met") for key in fields)):
-        return "repair_required", set(), representative, "adopted representative has a verified defect or is below the current minimum"
+            or any(review.get(key) in ("defect", "fail", "failed", "not_met") for key in (*fields, "overall"))):
+        return "repair_required", set(), representative, "selected representative has a verified defect or is below the current minimum"
+    if business_reference:
+        if speed != "meets_minimum" or review.get("overall") != "accepted":
+            return awaiting, set(), representative, "approved same-version listening and current minimum pace are required"
+        return "approved_reference_pass", set(target_ids), representative, None
     if (speed != "meets_minimum" or selected.get("count_basis") != "verified_performance"
             or any(review.get(key) != "verified" for key in fields)):
         return awaiting, set(), representative, "same-version verified count, words, voice, joins and representative review required"
