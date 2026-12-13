@@ -33,6 +33,8 @@ target_seconds 按项目目标区间计算，project_max_seconds 仅指现行兜
 
 首件采用与同类余批放行各有一个判断。首件原音达标、词句已核实且已采用，照原计划续制。首件原音偏慢时，负责人可采用合格的修后 WAV，再从原计划和额度开放一条有代表性的同角色完整对白。放行余批前读回代表句的原音达标结果和词句证据。可沿用同版本已完成、已核过的代表句。首件缺证据、首件低速且未采用修后成品，或词句有已知缺陷时，沿原卡补证或修复。
 
+采用过的修复版也可经具名授权担任代表句。负责人核实同一冻结槽的原音与修后摘要、正式采用回执、修后实读单位数及当前测速，并取得该版本的原词、声线、接话和正常对白代表性核证。明确写下代表句、适用角色与逐槽范围。初次采用的旧首件若只覆盖本槽或用了另一种声线，可按原授权明确指定同组代表句来核余批，保留旧首件的原口径。整体试听意见按原表述留档，逐字和其他缺证项继续核对。
+
 代表句仍偏慢或词句未核实，保留已交原件，暂停同角色受影响余槽。具名负责人按本项目方法办理定向修复、补录或例外。例外绑定具体话轮、版本和采用范围。其他独立就绪槽沿现有授权续制。
 
 在实际领取入口同时列出可领槽、等待槽和原因。领取与生成继续使用任务本身的额度、锁和恢复账。轮换执行会话时据原账认领仍缺的槽，保留原音、修后候选和放行依据。
@@ -55,3 +57,20 @@ python dialogue_pace.py eligible --snapshot SNAPSHOT.json
 `scripts/audio_pace.py` 提供两项通用判断。项目适配把原始和修后 WAV 各自交给 `measure_wav`，传入已冻结的 `standard`、`frozen_units` 与已有听证时的 `verified_units`。当前测量支持单声道 PCM16 WAV。标准包含 `unit`、`reference_id`、`reference_units`、`reference_effective_frames`、`reference_sample_rate_hz`、`minimum_ratio_bps` 与 `detector`。检测类型为 `sample_peak`、`frame_peak` 或 `frame_rms`，均需传真实的 `threshold_pcm16`，窗口检测还需传 `window_ms`。`frame_peak` 以每窗最大绝对值判定是否超过阈值，从首个到末个达到条件的窗口取有效时长，保留窗口内及窗口间停顿，末窗以文件末帧为限。输出的 `count_basis` 记录文本估算或同版核实，`actual_ratio_bps` 用于显示，最低比率的判定在此之前比较精确值。
 
 适配用 `eligible_slots` 对照冻结计划、当前可领槽、按组首件、测量、采用及词句回执。冻结计划以 `representative_candidate` 标记符合条件的完整话轮，可显式指定其中一条作为代表句。查领和实际领取都核可领范围，实际领取时在原生锁内重查。测量和放行结果只能收窄原生产入口的可领范围。负责人在写入听审证据前，核原卡审核人、原评论、原始或修后版本和 WAV 摘要，沿当前项目的采用权限办理。已有生成产物继续以原恢复账为准。
+
+
+### 按组读回已采用代表句
+
+生产适配器从本卡冻结计划、当前采用账和具名授权读取快照。每组 `representative_releases` 可为 `null`，表示本组沿新规则等待完整回执。缺少该组则沿原判断。每条明确的组授权按下列字段传入。
+
+| 字段 | 证据 |
+|---|---|
+| `first_slot_id`、`slot_id` | 原首件槽与所选的本组完整代表槽。后者须在冻结计划中标为 `representative_candidate` |
+| `target_slot_ids`、`voice_binding` | 本次授权覆盖的唯一槽列表及原生声线绑定，例如 `C139/Ryan/960901`。代表句与目标槽的计划行使用相同 `voice_binding` |
+| `version`、`raw_sha256`、`artifact_sha256` | 所选版本、原音摘要和正式采用 WAV 摘要 |
+| `adoption_ref`、`authority_ref` | 采用回执及本组具名授权的可核引用 |
+| `review` | 同版听核记录，包含 `version`、`artifact_sha256`、`reference`，以及 `words`、`voice`、`seams`、`representative` 的 `verified` 结论 |
+
+适配器将采用回执解读为该代表槽 `receipts` 条目中的 `adopted_version`、`adopted_sha256`、`adoption_ref` 和 `voice_binding`。原 WAV 与修后 WAV 按现行标准分别测量，放在 `raw` 与 `edited`。所选版本的 `count_basis` 使用 `verified_performance`，实读 `unit_count` 与冻结槽的 `frozen_units` 一致。选择原音时直接从 `raw` 取实测。旧原音的历史结果保留原件和原读回。
+
+适配器负责从原卡复核作者、冻结范围、具体版本与撤回状态。缺证或冲突保持等待，已知缺陷进入修复分支。只有授权目标与原生 `ready_ids` 的交集可返回，原领取权限、余额、资源窗及互斥仍由现有受管入口逐次核实。

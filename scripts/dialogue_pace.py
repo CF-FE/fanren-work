@@ -62,9 +62,12 @@ def main():
             representatives = snapshot.get("representatives", {})
             if not isinstance(representatives, dict):
                 raise ValueError("representatives must be a JSON object")
+            releases = snapshot.get("representative_releases", {})
+            if not isinstance(releases, dict):
+                raise ValueError("representative_releases must be a JSON object")
             result = eligible_slots(snapshot["plan"], snapshot["ready_ids"], snapshot["first_by_group"],
                                     snapshot["receipts"], representatives=representatives,
-                                    standard=snapshot["standard"])
+                                    standard=snapshot["standard"], representative_releases=releases)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.exit(2, f"{parser.prog}: {exc}\n")
     print(json.dumps(result, ensure_ascii=True))

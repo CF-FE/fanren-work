@@ -148,6 +148,91 @@ class PaceReleaseTest(unittest.TestCase):
         self.assertEqual(result["eligible_slot_ids"], ["short", "long", "parallel"])
         self.assertEqual(result["groups"]["speaker-a"]["status"], "representative_pass")
 
+    def authorized_representative(self, *, source_status="below_minimum"):
+        voice = "C139/Ryan/960901"
+        for row in self.plan:
+            row["voice_binding"] = voice
+        item = self.receipt(source_status)
+        item.update(adopted_version="repair-v2", adoption_ref="native-adoption", voice_binding=voice)
+        release = {
+            "slot_id": "representative", "first_slot_id": "approved-first", "target_slot_ids": ["long"],
+            "version": "repair-v2", "raw_sha256": item["raw"]["artifact_sha256"],
+            "artifact_sha256": item["adopted_sha256"], "adoption_ref": "native-adoption",
+            "authority_ref": "native-group-authorization", "voice_binding": voice,
+            "review": {
+                "version": "repair-v2", "artifact_sha256": item["adopted_sha256"],
+                "reference": "review-of-adopted-wave", "words": "verified", "voice": "verified",
+                "seams": "verified", "representative": "verified",
+            },
+        }
+        receipts = {"approved-first": self.receipt(), "representative": item}
+        return receipts, release
+
+    def test_adopted_edit_releases_only_authorized_native_ready_slots(self):
+        receipts, release = self.authorized_representative()
+        releases = {"speaker-a": release}
+        for ready, expected in [(self.ready, ["long", "parallel"]), (["parallel"], ["parallel"])]:
+            result = self.check(receipts, ready=ready, representative_releases=releases)
+            self.assertEqual(result["eligible_slot_ids"], expected)
+            self.assertEqual(result["groups"]["speaker-a"]["status"], "edited_representative_pass")
+            self.assertEqual(result["groups"]["speaker-a"]["first_slot_id"], "approved-first")
+
+    def test_explicit_representative_does_not_fall_back_to_passed_first(self):
+        cases = [
+            (None, None, "authorization"),
+            ("release", {"target_slot_ids": ["long", "parallel"]}, "authorized targets"),
+            ("release", {"target_slot_ids": ["long", "long"]}, "authorized targets"),
+            ("release", {"slot_id": "parallel"}, "original group"),
+            ("release", {"first_slot_id": "other-first"}, "original group"),
+            ("release", {"voice_binding": "C139/Ryan/960903"}, "voice binding"),
+            ("release", {"authority_ref": ""}, "authorization"),
+            ("release", {"raw_sha256": "0" * 64}, "original WAV"),
+            ("release", {"artifact_sha256": None}, "WAV digests"),
+            ("receipt", {"adopted_version": "raw-v1"}, "adopted version"),
+            ("receipt", {"adoption_ref": "different-receipt"}, "adopted version"),
+            ("receipt", {"adopted_sha256": None}, "adopted version"),
+            ("review", {"version": "raw-v1"}, "review is not bound"),
+            ("review", {"artifact_sha256": "c" * 64}, "review is not bound"),
+            ("review", {"words": "unverified"}, "verified count"),
+            ("review", {"seams": "unverified"}, "verified count"),
+            ("review", {"representative": "unverified"}, "verified count"),
+            ("edited", {"count_basis": "text_estimate"}, "verified count"),
+            ("edited", {"actual_ratio_bps": 9900}, "verified count"),
+        ]
+        for target, update, reason in cases:
+            with self.subTest(target=target, update=update):
+                receipts, release = self.authorized_representative()
+                item = receipts["representative"]
+                if target is None:
+                    release = None
+                else:
+                    {"release": release, "receipt": item, "review": release["review"],
+                     "edited": item["edited"]}[target].update(update)
+                result = self.check(receipts, representative_releases={"speaker-a": release})
+                self.assertEqual(result["eligible_slot_ids"], ["parallel"])
+                self.assertEqual(result["groups"]["speaker-a"]["status"], "awaiting_representative_evidence")
+                self.assertIn(reason, result["groups"]["speaker-a"]["reason"])
+
+    def test_original_representative_can_be_explicitly_designated_after_adoption(self):
+        receipts, release = self.authorized_representative(source_status="meets_minimum")
+        result = self.check(receipts, representative_releases={"speaker-a": release})
+        self.assertEqual(result["eligible_slot_ids"], ["long", "parallel"])
+        self.assertEqual(result["groups"]["speaker-a"]["status"], "representative_pass")
+        receipts.pop("representative")
+        result = self.check(receipts, representative_releases={"speaker-a": release})
+        self.assertEqual(result["eligible_slot_ids"], ["parallel"])
+
+    def test_known_defect_and_verified_count_mismatch_still_hold(self):
+        for location in ("words", "verified_count"):
+            receipts, release = self.authorized_representative()
+            if location == "words":
+                release["review"]["words"] = "defect"
+            else:
+                receipts["representative"]["edited"].update(unit_count=8, actual_ratio_bps=10666)
+            result = self.check(receipts, representative_releases={"speaker-a": release})
+            self.assertEqual(result["eligible_slot_ids"], ["parallel"])
+            self.assertEqual(result["groups"]["speaker-a"]["status"], "repair_required")
+
     def test_first_awaits_adoption_and_original_evidence(self):
         self.assertEqual(self.check({})["eligible_slot_ids"], ["parallel"])
         first = self.receipt("below_minimum", adopted=False)

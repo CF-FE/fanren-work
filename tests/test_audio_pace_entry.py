@@ -85,5 +85,56 @@ class PaceEntryTest(unittest.TestCase):
         self.assertEqual(event, ["independent", "medium"])
 
 
+    def test_representative_acceptance_is_rechecked_inside_native_lock(self):
+        with tempfile.TemporaryDirectory() as folder:
+            raw = measure(folder, "raw.wav", 1500)
+            edited = measure(folder, "edited.wav", 1000)
+        edited["count_basis"] = "verified_performance"
+        voice = "role/Ryan/960901"
+        evidence = {
+            "raw": raw, "edited": edited, "adopted_sha256": edited["artifact_sha256"],
+            "adopted_version": "r2", "adoption_ref": "original-adoption", "voice_binding": voice,
+        }
+        review = {"version": "r2", "artifact_sha256": edited["artifact_sha256"], "reference": "original-review",
+                  "words": "verified", "voice": "verified", "seams": "verified", "representative": "verified"}
+        release = {"slot_id": "anchor", "first_slot_id": "first", "target_slot_ids": ["next"],
+                   "version": "r2", "raw_sha256": raw["artifact_sha256"],
+                   "artifact_sha256": edited["artifact_sha256"], "adoption_ref": "original-adoption",
+                   "authority_ref": "original-group-authorization", "voice_binding": voice, "review": review}
+        view = {
+            "plan": [dict(plan_row(i, "role", 10), voice_binding=voice) for i in ("anchor", "next", "outside")],
+            "ready_ids": ["next", "outside"], "first_by_group": {"role": "first"},
+            "receipts": {"anchor": evidence}, "standard": STANDARD, "representative_releases": {"role": release},
+        }
+        locked = False
+        claims = []
+        native = SimpleNamespace(slot_id=lambda _ctx, turn: turn, reconcile=lambda _ctx: ({}, []))
+
+        def snapshot(*_):
+            self.assertTrue(locked)
+            return view
+
+        def dispatch(ctx, turn, _run_id):
+            nonlocal locked
+            locked = True
+            try:
+                _complete, holds = native.reconcile(ctx)
+                if not holds:
+                    claims.append(turn)
+                return 0, {"state": "HOLD" if holds else "PRODUCED"}
+            finally:
+                locked = False
+
+        native.dispatch = dispatch
+        eligible = guarded_dispatch(native, snapshot, str)
+        self.assertEqual(narrow({}, view)["eligible_slot_ids"], ["next"])
+        review["seams"] = "unverified"
+        self.assertEqual(eligible(None, "next", "r1")[1]["state"], "HOLD")
+        review["seams"] = "verified"
+        self.assertEqual(eligible(None, "outside", "r1")[1]["state"], "HOLD")
+        self.assertEqual(eligible(None, "next", "r1")[1]["state"], "PRODUCED")
+        self.assertEqual(claims, ["next"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -70,3 +70,8 @@ $paceConfig = Join-Path $pace 'profiles\clou126-v1-win.json'
 ```
 
 修后件用 `adopted` 键并绑定该件实际 WAV 摘要。完成独立听审前，保留 `unverified` 或省略该件记录。
+
+
+## 既有修复版作为续制代表句
+
+受管单集适配器先读取正式装配采用账与同摘要的核词、声线、接话、代表性回执，再提供按组授权快照。字段见[按组读回已采用代表句](../../skills/qwen-tts-skill/references/dialogue-pace.md#按组读回已采用代表句)。使用 `dialogue_pace.py eligible --snapshot` 做无副作用回放，业务入口调用 `audio_pace_entry.narrow` 取授权范围和原生可领槽的交集，并在原锁内用同一证据重新核对。只要组授权已指定且证据待核，保留该组等待状态。受历史工具摘要固定的旧入口保留原发行字节，新能力按宿主受管发行入口独立验证。

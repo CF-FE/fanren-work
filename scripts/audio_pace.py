@@ -212,7 +212,74 @@ def _representative(rows, explicit_id):
     return min(rows, key=lambda row: abs(2 * row["frozen_units"] - median_twice))["slot_id"]
 
 
-def eligible_slots(plan, ready_ids, first_by_group, receipts, *, representatives=None, standard=None):
+def _representative_release(release, first, rows, receipts, standard, explicit):
+    """Validate a host-verified authorization scoped to exact native slots."""
+    awaiting = "awaiting_representative_evidence"
+    if not isinstance(release, dict):
+        return awaiting, set(), None, "missing or invalid representative authorization"
+    representative = release.get("slot_id")
+    plan = {row["slot_id"]: row for row in rows}
+    if (not isinstance(first, str) or not first or not isinstance(representative, str) or representative == first
+            or representative not in plan or plan[representative].get("representative_candidate") is not True
+            or explicit is not None and explicit != representative
+            or release.get("first_slot_id") != first):
+        return awaiting, set(), None, "representative or first slot differs from the original group"
+
+    target_ids = release.get("target_slot_ids")
+    voice = release.get("voice_binding")
+    if (not isinstance(target_ids, list) or not target_ids
+            or any(not isinstance(slot, str) for slot in target_ids)
+            or len(set(target_ids)) != len(target_ids)
+            or not set(target_ids) <= plan.keys() - {first, representative}):
+        return awaiting, set(), representative, "authorized targets differ from the original group"
+    if (not isinstance(voice, str) or not voice.strip()
+            or any(plan[slot].get("voice_binding") != voice for slot in [representative, *target_ids])):
+        return awaiting, set(), representative, "representative and targets must share the authorized voice binding"
+    if any(not isinstance(release.get(field), str) or not release[field].strip()
+           for field in ("version", "adoption_ref", "authority_ref")):
+        return awaiting, set(), representative, "version, adopted receipt and group authorization are required"
+    if any(not isinstance(release.get(field), str) or not re.fullmatch(r"[0-9a-f]{64}", release[field])
+           for field in ("raw_sha256", "artifact_sha256")):
+        return awaiting, set(), representative, "original and adopted WAV digests are required"
+
+    receipt = receipts.get(representative)
+    if not isinstance(receipt, dict):
+        return awaiting, set(), representative, "representative has no adopted receipt"
+    if any(receipt.get(key) != release[field] for key, field in (
+            ("adopted_sha256", "artifact_sha256"), ("adopted_version", "version"),
+            ("adoption_ref", "adoption_ref"), ("voice_binding", "voice_binding"))):
+        return awaiting, set(), representative, "adopted version, digest or voice binding differs"
+
+    raw = receipt.get("raw")
+    artifact = release["artifact_sha256"]
+    if (standard is None or not isinstance(raw, dict)
+            or _measured(raw, standard, plan[representative]["frozen_units"]) not in ("meets_minimum", "below_minimum")
+            or raw.get("artifact_sha256") != release.get("raw_sha256")):
+        return awaiting, set(), representative, "original WAV measurement or digest differs"
+    is_edited = artifact != raw["artifact_sha256"]
+    selected = receipt.get("edited") if is_edited else raw
+    review = release.get("review")
+    fields = ("words", "voice", "seams", "representative")
+    if not isinstance(selected, dict) or selected.get("artifact_sha256") != artifact:
+        return awaiting, set(), representative, "adopted WAV measurement missing or mismatched"
+    if (not isinstance(review, dict) or review.get("artifact_sha256") != artifact
+            or review.get("version") != release["version"]
+            or not isinstance(review.get("reference"), str) or not review["reference"].strip()):
+        return awaiting, set(), representative, "review is not bound to the adopted WAV and version"
+    completeness = receipt.get("edited_completeness" if is_edited else "completeness")
+    speed = _measured(selected, standard, plan[representative]["frozen_units"])
+    if (_completeness(raw, receipt.get("completeness")) == "defect"
+            or _completeness(selected, completeness) == "defect" or speed == "below_minimum"
+            or any(review.get(key) in ("defect", "fail", "failed", "not_met") for key in fields)):
+        return "repair_required", set(), representative, "adopted representative has a verified defect or is below the current minimum"
+    if (speed != "meets_minimum" or selected.get("count_basis") != "verified_performance"
+            or any(review.get(key) != "verified" for key in fields)):
+        return awaiting, set(), representative, "same-version verified count, words, voice, joins and representative review required"
+    return "edited_representative_pass" if is_edited else "representative_pass", set(target_ids), representative, None
+
+
+def eligible_slots(plan, ready_ids, first_by_group, receipts, *, representatives=None, standard=None,
+                   representative_releases=None):
     """Intersect native readiness with a release decision per explicitly scoped group.
 
     Order and representative_candidate flags in the plan are stable across restarts.
@@ -240,6 +307,10 @@ def eligible_slots(plan, ready_ids, first_by_group, receipts, *, representatives
     if standard is not None:
         standard = normalize_standard(standard)
     representatives = {} if representatives is None else representatives
+    representative_releases = {} if representative_releases is None else representative_releases
+    if (not isinstance(representative_releases, dict)
+            or representative_releases.keys() - (grouped.keys() & first_by_group.keys())):
+        raise ValueError("representative releases must belong to groups in the original plan")
     decision = {}
     allowed = set()
     for group, rows in grouped.items():
@@ -247,7 +318,11 @@ def eligible_slots(plan, ready_ids, first_by_group, receipts, *, representatives
         following = [row for row in rows if row["slot_id"] != first]
         candidates = {row["slot_id"] for row in following}
         representative = None
-        if group not in first_by_group:
+        reason = None
+        if group in representative_releases:
+            status, permitted, representative, reason = _representative_release(
+                representative_releases[group], first, rows, receipts, standard, representatives.get(group))
+        elif group not in first_by_group:
             status, permitted = "outside_gate", candidates
         elif not first:
             status, permitted = "awaiting_first", set()
@@ -285,6 +360,8 @@ def eligible_slots(plan, ready_ids, first_by_group, receipts, *, representatives
                     status, permitted = "awaiting_review", set()
         decision[group] = {"status": status, "first_slot_id": first,
                            "representative_slot_id": representative}
+        if reason is not None:
+            decision[group]["reason"] = reason
         allowed.update(permitted & ready_ids)
     return {"eligible_slot_ids": [row["slot_id"] for row in plan if row["slot_id"] in allowed],
             "groups": decision}

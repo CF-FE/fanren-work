@@ -13,7 +13,8 @@ def narrow(native_receipts, snapshot):
     native_ready_ids = tuple(snapshot["ready_ids"])
     result = eligible_slots(plan, native_ready_ids, snapshot["first_by_group"],
                             snapshot["receipts"], representatives=snapshot.get("representatives"),
-                            standard=snapshot.get("standard"))
+                            standard=snapshot.get("standard"),
+                            representative_releases=snapshot.get("representative_releases"))
     allowed = set(result["eligible_slot_ids"])
     if not allowed <= set(native_ready_ids):
         raise ValueError("pace eligibility must not expand native authorization")

@@ -70,3 +70,24 @@ class DialoguePaceCliTest(unittest.TestCase):
             refused = subprocess.run(cmd, cwd=root, capture_output=True)
             self.assertEqual(refused.returncode, 2)
             self.assertIn(b"standard", refused.stderr)
+
+
+    def test_configured_release_with_missing_review_holds_native_ready_slot(self):
+        standard = dict(unit="han_character", reference_id="frozen-reference",
+                        reference_units=10, reference_effective_frames=1000,
+                        reference_sample_rate_hz=1000, minimum_ratio_bps=7500,
+                        detector=dict(kind="sample_peak", threshold_pcm16=184))
+        voice = "role/Ryan/960901"
+        plan = [dict(slot_id=key, group="group", frozen_units=10, representative_candidate=True,
+                     voice_binding=voice) for key in ("representative", "later")]
+        snapshot = dict(standard=standard, plan=plan, ready_ids=["later"],
+                        first_by_group={"group": "old-first"}, receipts={},
+                        representative_releases={"group": None})
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "snapshot.json"
+            path.write_text(json.dumps(snapshot), encoding="utf-8")
+            result = json.loads(subprocess.check_output(
+                [sys.executable, "-I", "-B", str(ENTRY), "eligible", "--snapshot", str(path)]))
+        self.assertEqual(result["eligible_slot_ids"], [])
+        self.assertEqual(result["groups"]["group"]["status"], "awaiting_representative_evidence")
+        self.assertIn("authorization", result["groups"]["group"]["reason"])
