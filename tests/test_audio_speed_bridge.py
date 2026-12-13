@@ -1,7 +1,6 @@
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
