@@ -106,7 +106,9 @@ class AudioAuthorizationTest(unittest.TestCase):
             extra = body.get("target", {})
             if extra:
                 prior_request = next(item for _, item in reversed(self.requests[:-1]) if item.get("registration_id") == identifier)
-                extra = dict(extra, artifact_version=prior_request["artifact_version"])
+                extra = dict(extra, artifact_version=prior_request["artifact_version"],
+                             scene_id=prior_request["scene_id"], sample_kind=prior_request["sample_kind"],
+                             node_id=prior_request["node"]["node_id"])
             return httpx.Response(200, json=dict(target=dict(registration_id=identifier, project_id=P,
                 registration_revision=body["registration_revision"], frozen_at=AFTER, **extra)))
         if request.url.path.endswith("/outcome/observations"):
@@ -436,10 +438,14 @@ class AudioAuthorizationTest(unittest.TestCase):
         prior = self.pilot.register(self.prepare())["target_receipt"]["target"]
         prior_id = prior["registration_id"]
         self.snap.update(target_version="v2", question_key="whole successor", prior_registration_id=prior_id,
-                         goal_scope="New whole turn once", success_criteria="90% and whole-turn seams plus exact voice",
+                         goal_scope="New whole turn once", success_criteria="整轮字速至少参考值90%，核原词及接缝",
                          observed_at="2026-12-02T12:00:06Z")
         slot = f"T023_000_{len(GRANT['line_text']):03d}"
         linked, _ = self.linked_confirmation(slot)
+        self.snap["facts"]["speed_standard"].update(
+            reference_id="frozen-reference", reference_characters=6, reference_effective_frames=24000,
+            reference_sample_rate_hz=24000, measurement_unit="pronounced_han_characters/second", minimum_ratio_bps=9000)
+        self.snap["facts"]["speed_standard"]["slots"][0]["pronounced_han_characters"] = 6
         self.policy["audio_native_whole_retake"] = dict(workspace_id=W, project_id=P, issue_id=I,
             approval_ref=ref(ORIGINAL), prior_registration_id=prior_id, artifact_version="v2", slot_id=slot, limit=1)
         previous = dict(target={**prior, "artifact_version": "split"}, status="not_met", decisive={
@@ -543,6 +549,84 @@ class AudioAuthorizationTest(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT registration_id FROM fanren_audio_authorization_uses").fetchone()[0], prior_id)
             self.assertEqual(conn.execute("SELECT count(*) FROM fanren_audio_authorization_uses").fetchone()[0], 1)
         self.assertEqual(len(self.requests), writes)
+
+    def test_speed_renewal_preserves_verified_whole_target_in_split_ledger_lineage(self):
+        prior_id, prior_outcome, _ = self.whole_successor()
+        with patch.object(self.pilot, "current", return_value=prior_outcome):
+            prior = self.pilot.register(self.prepare())["target_receipt"]["target"]
+        source = prior["registration_id"]
+        execution_id, review_id, permit = uid(151), uid(152), uid(153)
+        old_scope = scope(self.snap["facts"])
+        standard = old_scope["speed_standard"]
+        artifact = "b" * 64
+        slot = standard["slots"][0]
+        timing = dict(sha256=artifact, effective_frames=48000, sample_rate_hz=24000)
+        refs = [f"sha256:{artifact}"]
+        version = self.snap["target_version"]
+        self.rows[execution_id] = row(execution_id, LEAD, dict(kind="execution", unit_id=self.snap["unit_id"],
+            artifact_version=version, audio_scope=old_scope, evidence_refs=refs, speed_artifact_sha256=artifact,
+            speed_slots=[dict(slot_id=slot["slot_id"], sha256=artifact, job_id="original-supervised-job")]))
+        self.rows[review_id] = row(review_id, REVIEW, dict(kind="verification", unit_id=self.snap["unit_id"],
+            artifact_version=version, registration_id=source, execution_comment_id=execution_id, audio_scope=old_scope,
+            outcome="not_met", checks={"target_defect": "fail"}, evidence_refs=refs,
+            speed_measurement=dict({k: value for k, value in standard.items() if k != "slots"},
+                method="rms-184-10ms-trim-outer-silence", artifact_sha256=artifact, effective_frames=48000,
+                sample_rate_hz=24000, pronounced_han_characters=6, segments=[{**slot, **timing}])))
+        self.rows[permit] = row(permit, OWNER, {}, kind="member")
+        self.rows[permit]["content"] = "只续经核低于冻结目标的原槽一次。"
+        self.policy["audio_speed_renewal"] = dict(issue_id=I, comment_id=permit, actor_id=OWNER,
+                                                   sha256=digest(self.rows[permit]["content"]))
+        self.snap.update(prior_registration_id=source, question_key="speed-" + source, target_version="whole-renewal",
+                         observed_at="2026-12-02T12:00:09Z")
+        self.snap["facts"].update(action_authorization_ref=ref(permit), defect_ref=ref(review_id),
+                                    speed_adjustments={"0": "自然连贯"}, retake_instruction="自然连贯")
+        reference = dict(registration_id=source, project_id=P, revision=1)
+        observation = dict(outcome="not_met", application={"effective_candidate_id": "retake-segment"},
+            application_artifact_version=version, verification_artifact_version=version, recorded_at=LATER,
+            execution=dict(event_id=execution_id, evidence_ref=ref(execution_id)),
+            verification=dict(event_id=review_id, evidence_ref=ref(review_id), occurred_at=LATER))
+        def current(identifier, suffix):
+            self.assertEqual(identifier, source)
+            return (dict(status="not_met", reference=reference) if suffix == "/outcome" else
+                    dict(reference=reference, current=True, observation=observation, target=prior))
+        writes = len(self.requests)
+        with patch.object(self.pilot, "current", side_effect=current):
+            with patch.dict(self.snap, {"prior_registration_id": prior_id}):
+                with self.assertRaisesRegex(ValueError, "preserve frozen words, voice and segment boundaries"):
+                    self.pilot.register(self.prepare())
+            with patch.dict(self.snap, {"goal_scope": "Reassemble two parts"}):
+                with self.assertRaisesRegex(ValueError, "preserve the predecessor whole-turn goal"):
+                    self.pilot.register(self.prepare())
+            with self.assertRaisesRegex(ValueError, "cite its verified predecessor"):
+                self.pilot.register(dict(self.prepare(), source_reference={**reference, "registration_id": prior_id}))
+            with self.pilot.rules.transaction() as conn:
+                original = conn.execute("SELECT receipt FROM fanren_outcome_outbox WHERE id=? AND operation='target'",
+                                        (source,)).fetchone()[0]
+                conn.execute("UPDATE fanren_outcome_outbox SET receipt=NULL WHERE id=? AND operation='target'", (source,))
+            with self.assertRaisesRegex(ValueError, "confirmed explicit whole-turn target"):
+                self.pilot.register(self.prepare())
+            with self.pilot.rules.transaction() as conn:
+                conn.execute("UPDATE fanren_outcome_outbox SET receipt=? WHERE id=? AND operation='target'", (original, source))
+                self.assertEqual(conn.execute("SELECT count(*) FROM fanren_audio_authorization_uses").fetchone()[0], 2)
+            self.assertEqual(len(self.requests), writes)
+            prepared = self.prepare()
+            output = self.pilot.register(prepared)
+            target = output["target_receipt"]["target"]
+            self.assertEqual(target["goal_id"], "Reassemble two parts")
+            self.assertEqual(target["criterion"], self.snap["success_criteria"])
+            self.assertIn(self.snap["goal_scope"], target["recheck_condition"])
+            self.assertTrue({ref(PREP), ref(permit), ref(review_id)} <= set(target["evidence_refs"]))
+            ledger = self.pilot.confirmed_registration(target["registration_id"])
+            self.assertEqual(ledger["previous_registration_id"], source)
+            self.assertEqual(ledger["goal"], self.pilot.confirmed_registration(source)["goal"])
+            self.assertEqual(output, self.pilot.register(prepared))
+            after = len(self.requests)
+            with patch.dict(self.snap, {"question_key": "different key, same failed WAV", "target_version": "duplicate"}):
+                with self.assertRaisesRegex(ValueError, "already has a successor"):
+                    self.pilot.register(self.prepare())
+            self.assertEqual(len(self.requests), after)
+        with self.pilot.rules.transaction() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM fanren_audio_authorization_uses").fetchone()[0], 3)
 
     def test_historical_rate_uses_unchanged_preexisting_original_role_record(self):
         from audio_speed_renewal import carried_standard, SPEED_UNIT

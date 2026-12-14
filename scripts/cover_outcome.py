@@ -456,15 +456,55 @@ class Pilot:
                 or instant(decisive["recorded_at"]) >= instant(site.observed_at)):
             raise ValueError("whole-turn successor needs its current verified predecessor failure")
 
+    def _explicit_speed_lineage(self, conn, site, proof):
+        source = site.prior_registration_id
+        _, _, business = self.state(conn, source)
+        prior = Site.model_validate(business)
+        ledger, state = self.rules.load_site(conn, source)
+        if (prior.goal_scope, prior.success_criteria) == (ledger.goal_scope, ledger.success_criteria):
+            return None  # Ordinary renewals still use the existing same-goal path.
+        coords = (*site.identity()[:5], site.acceptance_node, site.sample_kind, site.unit_id_source)
+        if (state["route"] != "v2" or any((*record.identity()[:5], record.acceptance_node, record.sample_kind,
+                record.unit_id_source) != coords for record in (prior, ledger)) or prior.identity() != ledger.identity()
+                or prior.target_version != ledger.target_version or site.target_version == prior.target_version
+                or instant(prior.observed_at) >= instant(site.observed_at)
+                or (site.goal_scope, site.success_criteria) != (prior.goal_scope, prior.success_criteria)):
+            raise AudioApprovalError("scope_mismatch", "speed renewal must preserve the predecessor whole-turn goal and original lineage")
+        renewal = proof["renewal"]
+        standard = prior.facts["speed_standard"]
+        slot = f"T{site.facts['segment_id'][1:]}_000_{len(site.facts['line_text']):03d}"
+        if (renewal["source_registration_id"] != source or prior.facts["segments"] != [prior.facts["line_text"]]
+                or site.facts["segments"] != [site.facts["line_text"]] or renewal["slot_ids"] != [slot]
+                or canonical(renewal["indexes"]) != "[0]" or renewal["reuse"] != {}
+                or site.facts["speed_standard"] != standard or renewal["minimum_ratio_bps"] != standard["minimum_ratio_bps"]):
+            raise AudioApprovalError("scope_mismatch", "explicit speed renewal must preserve the original whole slot and frozen standard")
+        saved = conn.execute("""SELECT body, receipt FROM fanren_outcome_outbox
+            WHERE id=? AND operation='target' AND revision=1 AND receipt IS NOT NULL""", (source,)).fetchone()
+        if saved is not None:
+            body, target = json.loads(saved["body"]), json.loads(saved["receipt"])["target"]
+            explicit = body.get("target")
+            expected = (source, site.project_id, site.scene, site.sample_kind, prior.target_version, site.acceptance_node,
+                        ledger.goal_scope, prior.success_criteria, body["registration_revision"])
+            if (explicit and all(target.get(key) == value for key, value in explicit.items())
+                    and tuple(target.get(key) for key in ("registration_id", "project_id", "scene_id", "sample_kind",
+                        "artifact_version", "node_id", "goal_id", "criterion", "registration_revision")) == expected
+                    and explicit["recheck_condition"] == f"{prior.goal_scope}\n{prior.recheck_condition or prior.acceptance_node}"):
+                return ledger
+        raise AudioApprovalError("source_unverified", "speed renewal requires the predecessor's confirmed explicit whole-turn target")
+
     @staticmethod
-    def _native_whole_target(site, previous, preparation):
+    def _explicit_audio_target(site, previous, preparation):
         proof = preparation["audio_authorization"]
         origin = proof["origin"]
+        native_refs = [proof["poster"]["ref"], origin["ref"]]
+        if proposal := origin.get("proposal"):
+            native_refs.append(proposal["ref"])
+        native_refs.append(site.facts["defect_ref"])
         return dict(goal_id=previous.goal_scope, criterion=site.success_criteria,
                     recheck_condition=f"{site.goal_scope}\n{site.recheck_condition or site.acceptance_node}",
                     evidence_refs=list(dict.fromkeys([
                         f"multica:{site.origin.instance_id}:{site.task_id}:comment:{preparation['comment_id']}",
-                        origin["ref"], origin["proposal"]["ref"], proof["scope"]["defect_ref"],
+                        *native_refs,
                     ])))
 
     def speed_ticket(self, identifier):
@@ -526,11 +566,11 @@ class Pilot:
         fields = ("registration_id", "project_id", "registration_revision", "frozen_at")
         if current["status"] != "pending" or any(current["target"][k] != frozen[k] for k in fields):
             raise ValueError("the exact live target no longer matches this unexecuted speed registration")
-        if slots.get("ticket_kind") == "native_whole_retake":
-            explicit = json.loads(target["body"]).get("target")
-            if (not explicit or any(current["target"].get(key) != value for key, value in explicit.items())
-                    or current["target"].get("artifact_version") != site.target_version):
-                raise ValueError("the original explicit whole-turn target differs from the live target")
+        explicit = json.loads(target["body"]).get("target")
+        if (slots.get("ticket_kind") == "native_whole_retake" and not explicit) or (
+                explicit and (any(current["target"].get(key) != value for key, value in explicit.items())
+                              or current["target"].get("artifact_version") != site.target_version)):
+            raise ValueError("the original explicit whole-turn target differs from the live target")
         return {"registration_id": identifier, "registration_revision": applied["revision"],
                 "target_revision": frozen["registration_revision"],
                 "workspace_id": site.workspace_id, "project_id": site.project_id, "issue_id": site.task_id,
@@ -725,7 +765,11 @@ class Pilot:
         project_history = project_history_enabled(self.rules, site)
         native_whole = self._native_whole_ticket(site, proof)
         with self.rules.transaction() as conn:
-            native_prior = self._native_whole_lineage(conn, site) if native_whole else None
+            lineage = self._native_whole_lineage(conn, site) if native_whole else None
+            if site.scene == AUDIO_SCENE and proof and proof["role"] == "speed_renewal":
+                lineage = self._explicit_speed_lineage(conn, site, proof)
+                if lineage is not None and selected is not None and selected["registration_id"] != site.prior_registration_id:
+                    raise AudioApprovalError("scope_mismatch", "explicit speed renewal must cite its verified predecessor")
             old = conn.execute("SELECT 1 FROM fanren_outcome_units WHERE id=?", (identifier,)).fetchone()
             if old:
                 saved_prepare, saved_selection, saved_snapshot = self.state(conn, identifier)
@@ -741,8 +785,8 @@ class Pilot:
                 if project_history:
                     staged = with_project_history(conn, identifier, staged, raw["snapshot"])
         if saved_snapshot is None:
-            if native_prior is not None:
-                self._check_native_whole_failure(site, native_prior)
+            if native_whole:
+                self._check_native_whole_failure(site, lineage)
             self.recall(raw)
             if selected is not None:
                 if selected["project_id"] != site.project_id:
@@ -758,7 +802,7 @@ class Pilot:
                     "evidence_refs": prior["observation"]["evidence_refs"],
                 }
             with self.rules.transaction() as conn:
-                if native_prior is not None:
+                if lineage is not None:
                     self.check_speed_successor(conn, site, identifier, preparation)
                 elif site.prior_registration_id is not None:
                     previous, state = self.rules.load_site(conn, site.prior_registration_id)
@@ -783,8 +827,8 @@ class Pilot:
             saved_snapshot = staged
         # The ledger freezes the predecessor's lineage identity. The pilot
         # snapshot and explicit target retain the new, approved execution scope.
-        ledger_snapshot = saved_snapshot if native_prior is None else dict(
-            saved_snapshot, goal_scope=native_prior.goal_scope, success_criteria=native_prior.success_criteria)
+        ledger_snapshot = saved_snapshot if lineage is None else dict(
+            saved_snapshot, goal_scope=lineage.goal_scope, success_criteria=lineage.success_criteria)
         result = self.rules.register(ledger_snapshot)
         if result["route"] != "v2":
             raise ValueError("the installed binding does not enable this new unit")
@@ -799,8 +843,8 @@ class Pilot:
             raise ValueError("registration receipt is pending; retry the same snapshot before execution")
         if known is None:
             body = {"registration_revision": frozen["revision"]}
-            if native_prior is not None:
-                body["target"] = self._native_whole_target(site, native_prior, preparation)
+            if lineage is not None:
+                body["target"] = self._explicit_audio_target(site, lineage, preparation)
             self.stage(identifier, "target", 1, body)
         self.flush(identifier)
         with self.rules.transaction() as conn:
