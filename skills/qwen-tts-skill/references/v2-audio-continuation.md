@@ -43,7 +43,7 @@
 
 此入口仅对应 CLOU-121 P023 修复候选 42b97b33、C053 样板用途，限本卡现任项目负责人的有效 Run。腾讯自部署 Multica 启用时固定当前全卡基线，此前不可追溯部分仅记录局限；已知或可见撤销、启用后改删及人工异议仍按原件拦截。CLI 分页和本地扫描仅供诊断。历史经验和反例由 Decision Service 召回，沿原决定沉淀实际采用与听核结果。Guard 是唯一授权账本，P023 以原生批准为准，按原评论 UUID 与执行号对账 Decision Service 引用。登记只证资格写入，回传延迟只能补回执，不能重录或重新扣额。
 
-1. mac-work 受管入口为 `$HOME/.config/decision-service/fanren-cover/p023-guard/guard.py`。用 `python3 -IB` 运行。先用 `--inspect` 核任务、项目、覆盖起点、版本和拒因。诊断固定退出 2，无票据。连接异常、范围不符、无结构化回执时立即停下。
+1. mac-work 受管入口为 `$HOME/.config/authorization-guard/qualify.py`。用 `python3 -IB` 运行。先用 `--inspect` 核任务、项目、覆盖起点、版本和拒因。诊断固定退出 2，无票据。连接异常、范围不符、无结构化回执时立即停下。
 2. 核验真实原 A/B、同版独听及负责人采用，保留原时序、语速、听核区间、逐项断言和装配绑定。按 authorization-guard 核查异议及独立复核，负责人不得自行消除疑义。每组引用为评论 UUID、正整数修订号和完整未裁剪 UTF-8 正文 SHA-256。
 3. 仅在明确获准实际登记且条件齐备时传入 `--register --execution 执行UUID --ab 原AB包路径 --review 独审UUID 修订号 正文SHA256 --adoption 采用UUID 修订号 正文SHA256 --clearance 核查UUID 修订号 正文SHA256`。该操作实际扣额登记，严禁用于诊断。短票仅在进程内签发消费。只接受同号同范围 registered 回执。结果不明先查 `--receipt --execution 原执行UUID`（读结构化回执，退出 2），未查清不得重试。不得补造双摘要或直接领用。
 4. 对外只回原件引用、摘要、范围、状态与缺口，不回任务令牌或票据。真实代表轮、正式封存、双摘要与四槽放行分开验收。上游 #12907 沿原卡等增量，不再滚动续期。
