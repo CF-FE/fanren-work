@@ -155,10 +155,12 @@ def advance(db, root, definition, version, operations):
             save_run(db, run)
 
 
-def read_run(db, version):
+def read_run(db, version, *, history=False):
     row = db.execute("SELECT data FROM checkpoint WHERE id=1").fetchone()
     require(row is not None, "checkpoint has no run")
     run = json.loads(row[0])
+    if history and run["source_sha256"] == "6e7efb7af47592ce35166d6de67a3fb37a680ea50fcda765d1182552a2c7568a":
+        return run  # Prior checkpoints are evidence only. Never dispatch or resume them.
     require(run["source_sha256"] == version, "workflow source version conflict; restore the original project revision")
     return run
 
@@ -193,6 +195,52 @@ def start(db, root, definition, version, operations, task, data):
             save_run(db, run)
 
 
+def writer():
+    import runpy
+    path = Path.home() / ".config/authorization-guard/guard_writer.py"
+    require(path.resolve(strict=True) == path, "missing managed writer")
+    return runpy.run_path(str(path))
+
+
+def accept_episode(db, run, args):
+    """Final delivery only. The transaction already holds the checkpoint write lock."""
+    root, path, source, version = project_code(args.project_root)
+    require(version == run["source_sha256"], "changed delivery workflow")
+    checks = {"__file__": str(path), "__name__": "definition"}
+    exec(compile(source, str(path), "exec"), checks)
+    data = run["input"]
+    require(digest(data) == run["input_sha256"], "changed delivery scope")
+    require(re.fullmatch("sha256:[0-9a-f]{64}", args.evidence), "missing exact owner reference")
+    state = Path(args.state).resolve()
+    sha = args.evidence[7:]
+    raw = state.with_name(state.name + ".owner-" + sha + ".json").read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == sha, "changed owner record")
+    record = json.loads(raw)
+    result = run["outputs"]["verify_result"]["result_sha256"]
+    require(record["schema_version"] == 1 and record["choice"] == "accept"
+            and record["owner"] == data["acceptor"] and record["result_sha256"] == result
+            and all(record[k] == data[k] for k in ("task_id","unit_id")), "wrong owner acceptance")
+    checks["verify_owner_claim"](record, data["acceptor"])
+    require(checks["verify_result"](root, run)["result_sha256"] == result, "changed result")
+    names = ("workspace_id","project_id","issue_id")
+    scope = data.get("multica", {})
+    require(all(scope.get(k) for k in names), "final acceptance requires the original Multica scope")
+    subject = dict(operation_id=run["task"], resource=data["unit_id"], version=result,
+                   owner_sha256=sha, input_sha256=run["input_sha256"], **{k:scope[k] for k in names})
+    guard = writer()
+    execution = guard["operation"]("episode.accept", subject, scope["project_id"])
+
+    def commit():
+        require(checks["verify_result"](root, run)["result_sha256"] == result, "result changed during authorization")
+        checks["verify_owner_claim"](record, data["acceptor"])
+        run["acceptance_execution"] = execution
+        run["status"] = "FINISHED"
+        save_run(db, run)
+        db.commit()  # Report only after the durable transition.
+
+    guard["run_protected"]("episode.accept", subject, commit)
+
+
 def import_record(db, definition, version, args):
     require(args.evidence.strip(), "empty evidence reference")
     with db:
@@ -209,6 +257,9 @@ def import_record(db, definition, version, args):
             require(args.choice in choices, "choice not allowed")
             run["decisions"][args.step] = decision
             next_step(run, definition, choices[args.choice])
+            if args.choice == "accept" and run["input"]["deliverable_kind"] == "episode_delivery":
+                require(args.step == "owner_acceptance" and run["step"] == "accepted", "wrong final transition")
+                return accept_episode(db, run, args)
         else:
             record = {"status": args.status, "evidence": args.evidence}
             history = run["receipts"].get(args.action, [])
@@ -240,7 +291,7 @@ def execute(args):
         require(path.is_file(), "checkpoint does not exist")
     with closing(sqlite3.connect(path.as_uri() + "?mode=" + mode, uri=True, timeout=30)) as db:
         if args.command == "status":
-            return read_run(db, version)  # A query does not import or invoke project operations.
+            return read_run(db, version, history=True)  # A query does not import or invoke project operations.
         if args.command != "start" or db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='checkpoint'").fetchone():
             # Reject a different revision before executing even its module-level definitions.

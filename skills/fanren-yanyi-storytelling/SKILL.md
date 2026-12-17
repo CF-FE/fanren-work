@@ -2,10 +2,12 @@
 name: xianxia-yanyi-storytelling
 description: 创作、改写和复核不同仙侠小说的原创演义说书稿，以及人物表演、完整说话归属、音频字幕质量和系列封面交付规范。每次创作前必须分离跨作品通用方法与当前作品适配档案，按各自原著核事实、术语、角色与声音身份；支持既有凡人演义说书项目兼容延续，不用于逐字复制、声线克隆或冒充官方授权。
 metadata:
-  version: "2.2.6"
+  version: "2.2.7"
 ---
 
 # 仙侠演义说书
+
+正式整集 episode_delivery 的 accept 在落账前核负责人原件、成品与受管 episode.accept。核原任务绑定和 acceptance_execution，结果未知先对账。选择、反馈、接续、样板采用和一般单元核收均不放行整集或发布。
 
 ## 分阶段验收
 

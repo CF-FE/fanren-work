@@ -218,6 +218,43 @@ class EpisodeDeliveryTests(unittest.TestCase):
                 self.assertEqual(self.state.read_bytes(), original_state)
                 self.assertFalse(Path(self.request["result_manifest_path"]).exists())
 
+    def test_final_delivery_writer(self):
+        import runpy
+        from uuid import uuid4
+        from types import SimpleNamespace
+        self.request.update(deliverable_kind="episode_delivery",
+                            multica={k:str(uuid4()) for k in ("workspace_id","project_id","issue_id")})
+        action = self.initialize()["action"]["id"]
+        self.collect(self.manifest(action))
+        record = self.decision()
+        runner = self.repo/"workflows/episode-delivery/workflow.py"
+        module = runpy.run_path(str(runner))
+        args = SimpleNamespace(command="decide", state=str(self.state), project_root=None,
+                               step="owner_acceptance", choice="accept", evidence="sha256:"+"0"*64)
+        with self.assertRaises(FileNotFoundError):
+            module["execute"](args)
+        raw = self.json_bytes(record)
+        sha = hashlib.sha256(raw).hexdigest()
+        args.evidence = "sha256:"+sha
+        self.state.with_name(self.state.name+".owner-"+sha+".json").write_bytes(raw)
+        calls = []
+        def gate(action, subject, commit):
+            self.assertEqual(action, "episode.accept")
+            self.assertEqual(subject["version"],record["result_sha256"])
+            calls.append(action)
+            if len(calls)==1:
+                raise PermissionError("not authorized")
+            commit()
+        execution = str(uuid4())
+        module["accept_episode"].__globals__["writer"] = lambda: {
+            "operation": lambda *a: execution, "run_protected": gate}
+        with self.assertRaises(PermissionError):
+            module["execute"](args)
+        self.assertEqual(self.cli("status")["status"], "WAITING_DECISION")
+        self.assertEqual(module["execute"](args)["acceptance_execution"], execution)
+        self.assertEqual(module["execute"](args)["status"],"FINISHED")
+        self.assertEqual(len(calls),2)
+
     def test_delivered_result_waits_for_real_owner_record_before_acceptance(self):
         action = self.initialize()["action"]["id"]
         result = self.collect(self.manifest(action))

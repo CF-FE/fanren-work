@@ -145,3 +145,7 @@ git archive "$REVIEWED_COMMIT" -- \
 ```sh
 python3 -B -m unittest discover -s tests -p 'test_offline_qa_evidence.py' -v
 ```
+
+## 正式整集接受
+
+仅 deliverable_kind=episode_delivery 的 accept 在检查点事务内强制 episode.accept。init 输入 multica 对象含原 workspace_id、project_id、issue_id，由当前受派 Run 与实际写者核对。subject 使用 task_id 作 operation_id、unit_id 作 resource、result_sha256 作 version，另带上述三个原生 ID、owner_sha256（负责人决定原始文件摘要）及 input_sha256（检查点输入摘要）。先固定原件，核实受管许可与独审。直接调用 decide 同样须有按哈希留存的原件和有效 Guard。缺权停在待裁决，hold、revise 与普通单元走原路径。验收成功查 acceptance_execution 和 Guard 回执，消费后失联按原号对账，不换号重办。旧版 6e7efb7a 检查点仅供 status 核账。历史在途须核对原件和额度后受控迁移，不换旧脚本绕过。未覆盖直接改 SQLite 或第三方发布。
