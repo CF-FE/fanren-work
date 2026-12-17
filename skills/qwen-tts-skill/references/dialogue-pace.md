@@ -7,7 +7,7 @@
 候选原音或修后有效时长取自实际 WAV 的有效帧及采样率。以同一单位数除以有效时长，得到该候选的语速。达标所容许的最长有效时长为单位数除以（参考单位数／参考有效时长 × 最低比率）。
 
 - 参考和候选用同一冻结测量口径。明确用逐样本峰值、按窗峰值或按窗 RMS 检测，保存实际 PCM 阈值与窗长。保留句内停连，低电平区用来定位可听查的剪点。
-- 同槽分别保留原音和修后 WAV 的 SHA-256、有效帧、采样率、语速比例。保留冻结稿单位数，并标明本次是按文本估算，还是已按同版实听核对发音。疑似跳读、重复或转写分歧时补同版词句证据。
+- 同槽分别保留原音和修后 WAV 的 SHA-256、有效帧、采样率、语速比例。保留冻结稿单位数，并标明本次是按文本估算，还是已按同版可追溯证据核对实际发音。列明方法与覆盖，未实听不得声称实听。疑似跳读、重复或转写分歧时补同版词句证据。
 - 返工先比较达标所需净缩短量和已经听证可收短的停顿。能修时只改副本，复核字头、尾音和接缝。需要再录时，定位最慢的具体词位，沿原许可核范围和余额。
 
 ## 冻结前的生成策略
@@ -73,7 +73,7 @@ python dialogue_pace.py eligible --snapshot SNAPSHOT.json
 | `target_slot_ids`、`voice_binding` | 本次授权覆盖的唯一槽列表及原生声线绑定，例如 `C139/Ryan/960901`。代表句与目标槽的计划行使用相同 `voice_binding` |
 | `version`、`raw_sha256`、`artifact_sha256` | 所选版本、原音摘要和正式采用 WAV 摘要 |
 | `adoption_ref`、`authority_ref` | 采用回执及本组具名授权的可核引用 |
-| `review` | 同版听核记录，包含 `version`、`artifact_sha256`、`reference`，以及 `words`、`voice`、`seams`、`representative` 的 `verified` 结论 |
+| `review` | 同版独审记录，按原目标核方法与覆盖，不统一要求审核者本人直接听 WAV。包含 `version`、`artifact_sha256`、`reference`，以及 `words`、`voice`、`seams`、`representative` 的 `verified` 结论 |
 
 适配器将采用回执解读为该代表槽 `receipts` 条目中的 `adopted_version`、`adopted_sha256`、`adoption_ref` 和 `voice_binding`。原 WAV 与修后 WAV 按现行标准分别测量，放在 `raw` 与 `edited`。所选版本的 `count_basis` 使用 `verified_performance`，实读 `unit_count` 与冻结槽的 `frozen_units` 一致。选择原音时直接从 `raw` 取实测。旧原音的历史结果保留原件和原读回。
 
