@@ -4,6 +4,8 @@
 
 ## 已接入音频槽的后续优化
 
+Windows 写者必须在目标宿主本次原生 Run 内核身份。先运行只读预检 check_win_identity.py，缺身份或脚本漂移只停相关动作。不得转交 Mac 令牌、恢复旧包或通过历史模型直调绕过。预检通过仍需执行授权及业务证据。
+
 凡人负责人在 mac-work 原卡 Run 使用 `root=$HOME/.config/decision-service/fanren-cover`。先用 `python3 -I -B "$root/audio-speed-bridge/audio_speed_bridge.py" mac profiles 原卡UUID` 核启用时间、原槽、台本和声线。仅接续已接入的同词同声整槽，每个合格来源至多一回。旧登记和专票沿原号核账。新增优化版本沿下列入口续办，免逐版发布。
 
 - 已有逐笔批准时，读原批准和前序执行。沿原线程准备，保留前序登记号、目标版本、原声线和冻结指令。用同一份输入走 `"$root/run" audio-approval-check`，核 `verified` 及 `managed_ticket.status=eligible_before_registration`，再走原 `pilot-register`、具名采用、`record`。已有登记直接恢复。仅有批准且缺额度时不启动。
