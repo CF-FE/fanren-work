@@ -147,6 +147,10 @@ class SpeedRenewalTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "expired"):
                 runner.claim(registration, "slot-one")
             ticket["window"] = original_window
+            from unittest.mock import patch
+            mock_guard = patch("audio_speed_slots.protected", side_effect=lambda a, t, r, effect: effect())
+            self.addCleanup(mock_guard.stop)
+            mock_guard.start()
             with ThreadPoolExecutor(max_workers=2) as pool:
                 results = list(pool.map(lambda _: runner.claim(registration, "slot-one"), range(2)))
             self.assertEqual(sorted(result["status"] for result in results), ["claimed", "existing"])

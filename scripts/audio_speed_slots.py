@@ -2,9 +2,11 @@
 
 from contextlib import closing
 from datetime import datetime, timezone
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
+import runpy
 import secrets
 import sqlite3
 import subprocess
@@ -105,6 +107,32 @@ def slot_request(ticket, registration_id, slot_id):
             "adjustment": ticket["adjustments"][str(segment)]}
 
 
+def protected(action, ticket, request, effect):
+    adapter = Path(__file__).resolve().with_name("fanren_guard.py")
+    if not adapter.is_file() or adapter.resolve() != adapter:
+        raise PermissionError("missing or redirected audio guard")
+    run_protected = runpy.run_path(str(adapter))["run_protected"]
+    material = {key: request[key] for key in ("text", "voice_reference", "adjustment", "segment")}
+    material.update(scope=ticket["scope"], target_revision=ticket["target_revision"],
+                    artifact_version=ticket.get("artifact_version"), kind=ticket.get("ticket_kind", "speed_renewal"))
+    digest = sha256(json.dumps(material, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    subject = dict(resource=request["slot_id"], version=digest,
+                   operation_id=f'{request["registration_id"]}/r{ticket["target_revision"]}/{request["slot_id"]}',
+                   grant_id=request["grant_id"], **{k:ticket[k] for k in SITE_KEYS[:3]})
+    return run_protected(action, subject, effect)
+
+
+def guarded_generation(record, generate, args):
+    ticket = record["ticket"]
+    request = slot_request(ticket, record["registration_id"], record["slot_id"])
+    if any(record[k] != v for k, v in request.items()):
+        raise PermissionError("reserved audio differs from the guarded generation")
+    def produce():
+        check_window(ticket["window"], record["execution"]["run_id"])
+        return generate(*args)
+    return protected("recording.rework", ticket, request, produce)
+
+
 class SpeedSlots:
     def __init__(self, checkpoint, read_authorized_ticket=None):
         self.checkpoint = Path(checkpoint)
@@ -149,10 +177,14 @@ class SpeedSlots:
                     raise ValueError("this failed artifact slot was already reserved; reconcile the original claim")
                 return {**request, "status": "existing", "job_id": row[1]}
             check_window(window, execution["run_id"] if execution is not None else (window or {}).get("run_id"))
-            conn.execute("INSERT INTO audio_speed_slot_claims VALUES (?, ?, ?, NULL, ?)",
-                         (request["grant_id"], request["segment"], registration_id,
-                          json.dumps(request, ensure_ascii=False) if execution is not None else None))
-        return {**request, "status": "claimed"}
+            def reserve():
+                check_window(window, execution["run_id"] if execution is not None else window["run_id"])
+                conn.execute("INSERT INTO audio_speed_slot_claims VALUES (?, ?, ?, NULL, ?)",
+                             (request["grant_id"], request["segment"], registration_id,
+                              json.dumps(request, ensure_ascii=False) if execution is not None else None))
+                conn.commit()  # A lost Guard response must be recoverable by the original slot key.
+                return {**request, "status": "claimed"}
+            return protected("recording.claim", ticket, request, reserve)
 
     def _execution(self, conn, site):
         columns = self.columns(conn)

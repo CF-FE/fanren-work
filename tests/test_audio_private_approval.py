@@ -360,6 +360,7 @@ def test_adoption_and_existing_slot_recover_after_lost_reply(prepared, tmp_path,
         assert not slot_checkpoint.exists()
         del fixture.rows[revoke_id]
         ledger = SpeedSlots(slot_checkpoint, authorized_ticket)
+        monkeypatch.setattr("audio_speed_slots.protected", lambda a, t, r, effect: effect())
         claim = ledger.claim(identifier, slot_id, execution=execution)
         assert claim["status"] == "claimed" and claim["grant_id"] == original_grant_id
         ledger.record_job(claim, "isolated-original-job")

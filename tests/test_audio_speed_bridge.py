@@ -50,6 +50,43 @@ def speed_ticket():
 
 
 class BridgeTest(unittest.TestCase):
+    def test_slot_and_generation_require_independent_live_guards(self):
+        from unittest.mock import Mock, patch
+        from audio_speed_slots import guarded_generation
+        gate = Mock(side_effect=PermissionError("denied"))
+        with TemporaryDirectory() as d, patch("audio_speed_slots.runpy.run_path", return_value={"run_protected":gate}) as loader:
+            fake_script = Path(d).resolve()/"audio_speed_slots.py"
+            self.enterContext(patch("audio_speed_slots.__file__", str(fake_script)))
+            with self.assertRaises(PermissionError):
+                SpeedSlots(Path(d)/"missing.sqlite", lambda _:speed_ticket()).claim(REGISTRATION, SLOT, execution=DISPATCH)
+            loader.assert_not_called()
+            fake_script.with_name("fanren_guard.py").touch()
+            ledger = SpeedSlots(Path(d)/"test.sqlite", lambda _: speed_ticket())
+            with self.assertRaises(PermissionError):
+                ledger.claim(REGISTRATION, SLOT, execution=DISPATCH)
+            self.assertIsNone(ledger.lookup_execution(SITE))
+            def lose_reply(action, subject, effect):
+                self.assertEqual(action, "recording.claim")
+                self.assertEqual(subject["resource"], SLOT)
+                self.assertNotIn("text", subject)
+                effect()
+                raise TimeoutError()
+            gate.side_effect = lose_reply
+            with self.assertRaises(TimeoutError):
+                ledger.claim(REGISTRATION, SLOT, execution=DISPATCH)
+            record = ledger.claim(REGISTRATION, SLOT, execution=DISPATCH)
+            self.assertEqual(record["status"], "existing")
+            self.assertEqual(gate.call_count, 2)
+            generate = Mock(return_value="isolated")
+            gate.side_effect = PermissionError("revoked")
+            with self.assertRaises(PermissionError):
+                guarded_generation(record, generate, ())
+            generate.assert_not_called()
+            self.assertEqual(gate.call_args.args[0], "recording.rework")
+            gate.side_effect = lambda action, subject, effect: effect()
+            self.assertEqual(guarded_generation(record, generate, ()), "isolated")
+            generate.assert_called_once()
+
     def test_private_issue_gate_leaves_legacy_execution_closed_and_protects_old_slot(self):
         from audio_speed_bridge import allow_execution
         old_unit = '12-02:P023'
@@ -104,6 +141,10 @@ class BridgeTest(unittest.TestCase):
             slots = SpeedSlots(db, lambda _: speed_ticket())
             self.assertIsNone(slots.lookup_execution(SITE))
             self.assertFalse(db.exists())
+            from unittest.mock import patch
+            mock_guard = patch("audio_speed_slots.protected", side_effect=lambda a, t, r, effect: effect())
+            self.addCleanup(mock_guard.stop)
+            mock_guard.start()
             claim = slots.claim(REGISTRATION, SLOT, execution=DISPATCH)
             key = action_key(SITE)
             self.assertEqual(claim['action_key'], key)

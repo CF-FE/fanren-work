@@ -199,7 +199,8 @@ class Supervisor:
         def generate_once(*args):
             allow_execution(self.policy, self.site["issue_id"], record["ticket"])
             check_window(record["ticket"]["window"], record["execution"]["run_id"])
-            return original(*args)
+            from audio_speed_slots import guarded_generation
+            return guarded_generation(record, original, args)
 
         serial.generate_once = generate_once
         check_window(record["ticket"]["window"], record["execution"]["run_id"])
