@@ -169,6 +169,21 @@ class OfflineQaEvidenceTests(unittest.TestCase):
         self.assertEqual(clips[103]["transcript"]["status"], "MISSING")
         self.assertEqual(clips[103]["tail"]["status"], "INSUFFICIENT")
 
+    def test_layout_does_not_change_evidence_or_turn_placeholders_into_transcripts(self):
+        formatted = IN_BOUNDS.replace("【", "　【").replace("】\n", "】：　\r\n")
+        self.add_clip(37, formatted)
+        self.add_clip(38, "【完整转写】: UNKNOWN")
+        self.add_clip(39, formatted + "\n　【完整转写】另一个版本")
+        clips = {row["ordinal"]: row for row in self.cli()["clips"]}
+        self.assertEqual(clips[37]["original_model_text"], formatted)
+        self.assertEqual(clips[37]["location"]["status"], "IN_BOUNDS")
+        self.assertEqual(clips[37]["transcript"]["status"], "PRESENT")
+        for ordinal in (38, 39):
+            self.assertEqual(clips[ordinal]["transcript"]["status"], "UNKNOWN")
+        for clip in clips.values():
+            self.assertEqual(clip["quality"], "UNKNOWN")
+            self.assertFalse(clip["actual_listening"])
+
     def test_missing_seal_link_keeps_response_claims_unbound(self):
         self.add_clip(37, IN_BOUNDS)
         seal = self.input["inputs"][2]

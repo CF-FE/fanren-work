@@ -14,7 +14,7 @@ CLIP_SUFFIXES = ("input.json", "response.raw.json", "sealed.json", "comparison.j
 SUPPORT_FILES = ("FINAL-NATIVE-AUDIT.json", "TARGETED-REVIEW-RESULT.json",
                  "targeted_review.py", "final_audit.py")
 OUTPUT_NAMES = ("derived-evidence-validation.json", "validation-notes.md", "artifact-manifest.json")
-HEADER = re.compile(r"^[ \t]*【([^】\r\n]+)】[ \t]*", re.MULTILINE)
+HEADER = re.compile(r"^[ \t　]*【([^】\r\n]+)】[ \t　]*(?:[：:][ \t　]*)?", re.MULTILINE)
 NUMBER = r"[+-]?[0-9]+(?:\.[0-9]+)?"
 ENDPOINT = re.compile(rf"-\s*(起始|结束)时间[：:]\s*({NUMBER})\s*秒\s*[。.]?")
 INTERVAL = re.compile(rf"-\s*[^：:]+[：:]\s*从\s*({NUMBER})\s*秒开始[，,]\s*到\s*({NUMBER})\s*秒结束\s*[。.]?")
