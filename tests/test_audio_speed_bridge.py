@@ -60,7 +60,7 @@ class BridgeTest(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 SpeedSlots(Path(d)/"missing.sqlite", lambda _:speed_ticket()).claim(REGISTRATION, SLOT, execution=DISPATCH)
             loader.assert_not_called()
-            fake_script.with_name("fanren_guard.py").touch()
+            fake_script.with_name("guard_writer.py").touch()
             ledger = SpeedSlots(Path(d)/"test.sqlite", lambda _: speed_ticket())
             with self.assertRaises(PermissionError):
                 ledger.claim(REGISTRATION, SLOT, execution=DISPATCH)

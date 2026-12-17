@@ -108,7 +108,7 @@ def slot_request(ticket, registration_id, slot_id):
 
 
 def protected(action, ticket, request, effect):
-    adapter = Path(__file__).resolve().with_name("fanren_guard.py")
+    adapter = Path(__file__).resolve().with_name("guard_writer.py")
     if not adapter.is_file() or adapter.resolve() != adapter:
         raise PermissionError("missing or redirected audio guard")
     run_protected = runpy.run_path(str(adapter))["run_protected"]
