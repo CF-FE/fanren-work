@@ -54,11 +54,17 @@ def save_exact(path, raw):
         except FileExistsError:
             if path.read_bytes() != raw:
                 raise ValueError("stored evidence conflicts with the original bytes")
-        directory = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        if os.name == "nt":
+            # Windows rejects POSIX directory descriptors. Reopen the linked file
+            # and verify its exact bytes after flushing the file handle above.
+            if path.read_bytes() != raw:
+                raise ValueError("stored evidence changed after link")
+        else:
+            directory = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
     finally:
         os.unlink(temporary)
 
