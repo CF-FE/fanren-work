@@ -159,7 +159,10 @@ def read_run(db, version, *, history=False):
     row = db.execute("SELECT data FROM checkpoint WHERE id=1").fetchone()
     require(row is not None, "checkpoint has no run")
     run = json.loads(row[0])
-    if history and run["source_sha256"] == "6e7efb7af47592ce35166d6de67a3fb37a680ea50fcda765d1182552a2c7568a":
+    if history and run["source_sha256"] in {
+            "6e7efb7af47592ce35166d6de67a3fb37a680ea50fcda765d1182552a2c7568a",
+            "08f49ceee0ee4427769fd78c039fd6fcc3ce23db491316e48e561f6d756133c9",  # Windows CRLF
+    }:
         return run  # Prior checkpoints are evidence only. Never dispatch or resume them.
     require(run["source_sha256"] == version, "workflow source version conflict; restore the original project revision")
     return run
