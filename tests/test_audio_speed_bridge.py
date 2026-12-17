@@ -50,6 +50,22 @@ def speed_ticket():
 
 
 class BridgeTest(unittest.TestCase):
+    def test_mac_relay_cannot_run_windows_worker(self):
+        import base64
+        import subprocess
+        from audio_speed_bridge import windows_command
+        for flags in (["win", "check"], ["mac", "_worker"], ["mac", "run", "--run", RUN]):
+            result = subprocess.run([sys.executable, "-IB", str(SCRIPTS/"audio_speed_bridge.py"), *flags],
+                                    capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(b"usage:", result.stderr)
+        argv = windows_command({"win_python":"D:/py/python.exe", "win_entry":"D:/bridge/audio_speed_bridge.py"},
+                               ["win", "check", ISSUE, REGISTRATION, "2", SLOT])
+        command = base64.b64decode(argv[-1]).decode("utf-16le")
+        self.assertIn("'win' 'check'", command)
+        self.assertIn(SLOT, command)
+        self.assertNotIn("MULTICA_TOKEN", command)
+
     def test_slot_and_generation_require_independent_live_guards(self):
         from unittest.mock import Mock, patch
         from audio_speed_slots import guarded_generation

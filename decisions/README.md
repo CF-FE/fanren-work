@@ -114,7 +114,7 @@ python -m decision_service.project_rules --config "$RUN_BINDING" --checkpoint "$
 
 ### 语速执行票原 SSH 桥接入
 
-由发布方同版安装 `scripts/audio_speed_bridge.py`、`scripts/audio_speed_slots.py`、`scripts/audio_speed_supervisor.py`，使用原 `rerecord_authority.py`（SHA-256 `45901b3b7899c106d1848cf9b2056e67c1b7f2f54c369ee13e206f6d311e7ec7`），不修改该脚本、现用二轮入口或历史账。私有 `audio-speed-bridge.json` 与桥同目录，由宿主维护，不接收调用者传入的配置或凭据。两端绑定 `workspace_id`、`project_id`、`owner_id`（现任原负责人 Agent）、`authority_bridge`（原桥绝对路径）；`enable_execution` 默认不设或 `false`。Mac 另设原 `ssh_host` 别名、原 `launcher` 绝对路径、`win_python`、`win_entry`（Win 绝对路径），以及 `schedule` 的 `issue_id / thread_id / actor_id`，仅接原共享调度卡和有权发正式交窗的原生 Agent。Win 另设 `workspace_root` 和 `episodes`：键为准入的原 Issue UUID，值为同卡的 `{continuation: 工作区内现有 continue_episode.py 相对路径, sha256: 实际摘要}`；无绑定或台本、原声线、分片边界不合均拒绝，不为每轮新增 UUID 或片槽白名单。该适配器走既有 CustomVoice `load_cast` / 受监督单片路径；未接入的话轮或其他引擎不自动降级。
+Mac 仅保留 [SSH 转发](../scripts/audio_speed_bridge.py)和原生调度核对。两端保留各自私有配置、同一份 [槽位契约](../scripts/audio_speed_slots.py) 与原传输模块 rerecord_authority.py（SHA-256 `45901b3b7899c106d1848cf9b2056e67c1b7f2f54c369ee13e206f6d311e7ec7`）。Mac 固定原 ssh_host、launcher、win_python、win_entry 和原生调度绑定，凭据留在本机。不要用本仓 Mac 文件覆盖 Windows 同名入口。Win 唯一实现由 [受管语音桥](https://github.com/CF-FE/multica-4-dot/tree/main/deployment/fanren-audio/release/win) 发布，详见[宿主分工](../docs/audio-episode-binding.md)。
 
 原调度者在**既有正式交窗回执**末尾追加 `FANREN-GPU-WINDOW-V1` 与以下 JSON 对象（占位替换成实际值，原正文保留，不使用 Markdown 代码围栏）。原生回执 UUID 即 `window_id`，`run_id` 取已启动的获窗执行 Run。起初仅有预约时沿原排程留预约，待实际 Run 身份可读且通过准入后签正式短窗。
 
@@ -131,7 +131,7 @@ python3 -I -B -X utf8 "$BRIDGE" mac probe
 python3 -I -B -X utf8 "$BRIDGE" mac check "$ISSUE" "$REGISTRATION" "$TARGET_REV" "$SLOT"
 ```
 
-`probe` 复用已知主机与原 nonce 帧，不读票、不建账、不竞争 GPU0。`check` 不取新票：`complete` 含原 Job 动作键、PID、终态/请求/WAV 摘要；`reconcile` 保留原 `request.json` / `run.json` / WAV，查原动作，不重投；`unclaimed` 只说明通用检查点未见该槽，不检查专用二轮或表示可以提交。新票未启用时不得执行下一步。放行后，原负责人从同一活跃 Run 向冻结线程用原生评论添加单行 `FANREN-AUDIO-SPEED-V1 <登记UUID> r<目标修订> <原槽ID> <实际RunUUID> <正式交窗评论UUID>`；将该评论 UUID 给 `mac run "$ISSUE" "$REGISTRATION" "$TARGET_REV" "$SLOT" "$DISPATCH_COMMENT"`。Win 在原 GPU0 互斥下读票、按当前资源准入，先持久记录同一动作键再进原 Job 监督器；窗口在领槽、启动 worker 和真实调用前均核到期。断线先 `check` 同登记同槽，不复用过期授权。停发时关闭两端 `enable_execution` 和原新票政策绑定，留通用 `audio-speed-state` 和旧账；只读 `check` 继续可用。
+`probe` 复用已知主机与原 nonce 帧，不读票、不建账、不竞争 GPU0。`check` 不取新票：`complete` 含原 Job 动作键、PID、终态/请求/WAV 摘要；`reconcile` 保留原 `request.json` / `run.json` / WAV，查原动作，不重投；`unclaimed` 只说明通用检查点未见该槽，不检查专用二轮或表示可以提交。新票未启用时不得执行下一步。放行后，原负责人从同一活跃 Run 向冻结线程用原生评论添加单行 `FANREN-AUDIO-SPEED-V1 <登记UUID> r<目标修订> <原槽ID> <实际RunUUID> <正式交窗评论UUID>`；将该评论 UUID 给 `mac run "$ISSUE" "$REGISTRATION" "$TARGET_REV" "$SLOT" "$DISPATCH_COMMENT"`。Win 先核本机原生任务身份并取票，凭原身份在互斥下核资源和领用，持久记录动作键后进入受管 Job；仅有 Mac 身份时暂停，禁止转发令牌；窗口在领槽、启动 worker 和真实调用前均核到期。断线先 `check` 同登记同槽，不复用过期授权。停发时关闭现行受管档案的新领用并核在途，留通用 `audio-speed-state` 和旧账；只读 `check` 继续可用。
 
 ### 运维岗位的单票发布与撤销
 

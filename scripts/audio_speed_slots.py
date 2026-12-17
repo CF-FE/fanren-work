@@ -107,11 +107,7 @@ def slot_request(ticket, registration_id, slot_id):
             "adjustment": ticket["adjustments"][str(segment)]}
 
 
-def protected(action, ticket, request, effect):
-    adapter = Path(__file__).resolve().with_name("guard_writer.py")
-    if not adapter.is_file() or adapter.resolve() != adapter:
-        raise PermissionError("missing or redirected audio guard")
-    run_protected = runpy.run_path(str(adapter))["run_protected"]
+def claim_subject(ticket, request):
     material = {key: request[key] for key in ("text", "voice_reference", "adjustment", "segment")}
     material.update(scope=ticket["scope"], target_revision=ticket["target_revision"],
                     artifact_version=ticket.get("artifact_version"), kind=ticket.get("ticket_kind", "speed_renewal"))
@@ -119,7 +115,15 @@ def protected(action, ticket, request, effect):
     subject = dict(resource=request["slot_id"], version=digest,
                    operation_id=f'{request["registration_id"]}/r{ticket["target_revision"]}/{request["slot_id"]}',
                    grant_id=request["grant_id"], **{k:ticket[k] for k in SITE_KEYS[:3]})
-    return run_protected(action, subject, effect)
+    return subject
+
+
+def protected(action, ticket, request, effect):
+    adapter = Path(__file__).resolve().with_name("guard_writer.py")
+    if not adapter.is_file() or adapter.resolve() != adapter:
+        raise PermissionError("missing or redirected audio guard")
+    run_protected = runpy.run_path(str(adapter))["run_protected"]
+    return run_protected(action, claim_subject(ticket, request), effect)
 
 
 def guarded_generation(record, generate, args):

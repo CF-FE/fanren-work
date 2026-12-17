@@ -1,4 +1,4 @@
-"""Mac/Win entry for the original Fanren supervised SSH audio route."""
+"""Mac relay for the original Fanren supervised SSH audio route."""
 
 import argparse
 import base64
@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from importlib.util import module_from_spec, spec_from_file_location
 import json
-import os
 from pathlib import Path, PureWindowsPath
 import re
 import sqlite3
@@ -14,12 +13,10 @@ import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
-ENTRY = Path(__file__).resolve()
 sys.path.insert(0, str(HERE))  # This entry and its sibling modules are installed together by the host publisher.
 from audio_exact_policy import (episode_binding, ledger_key, load_spec, local_state, permits as permits_private_retake,
                                 state as native_policy_state)
-from audio_speed_slots import (SITE_KEYS, action_key, answer_ticket, check_request, check_window,
-                               request_ticket, valid_uuid, verify_ticket_reply)
+from audio_speed_slots import action_key, answer_ticket, check_request, check_window, valid_uuid
 
 BRIDGE_SHA = "45901b3b7899c106d1848cf9b2056e67c1b7f2f54c369ee13e206f6d311e7ec7"
 REQUEST = b"FANREN_AUDIO_SPEED_REQUEST_V1 "
@@ -236,13 +233,6 @@ def live_proof(bridge, policy, site, cli, ticket):
                 run={k: run[k] for k in bridge.RUN_FIELDS})
 
 
-def win_exchange(bridge, site):
-    query = request_ticket(site)
-    sys.stdout.buffer.write(bridge.frame(REQUEST, query))
-    sys.stdout.buffer.flush()
-    return query, bridge.read_response()
-
-
 def windows_command(policy, args):
     py, entry = (PureWindowsPath(policy[k]) for k in ("win_python", "win_entry"))
     need(py.is_absolute() and entry.is_absolute(), "use the existing host-pinned Win Python and bridge entry")
@@ -271,54 +261,15 @@ def site_args(args, policy):
     return site
 
 
-def win_main(args, policy, bridge):
-    if args.action == "probe":
-        query, reply = win_exchange(bridge, {"mode": "probe"})
-        need(reply == {"request": query, "probe": True}, "bad read-only probe reply")
-        print(json.dumps({"probe": "ok", "bridge_sha256": BRIDGE_SHA, "ticket_read": False, "gpu": False}))
-        return 0
-    from audio_speed_supervisor import Supervisor
-    site = site_args(args, policy)
-    supervisor = Supervisor(policy, site)
-    if args.action == "check":
-        result = supervisor.check()
-    elif args.action == "_worker":
-        supervisor.worker()
-        return 0
-    else:
-        need(os.environ.get("SSH_CONNECTION") and not sys.stdin.isatty() and not sys.stdout.isatty(),
-             "execution requires the original non-PTY SSH channel")
-        need(valid_uuid(args.run) and valid_uuid(args.comment), "expected original Run and dispatch comment UUID")
-        expected = dict(site, run_id=args.run, comment_id=args.comment)
-
-        def read():
-            query, reply = win_exchange(bridge, expected)
-            need(set(reply) == {"request", "ticket", "window", "comment", "run"}, "unexpected authority frame")
-            ticket = verify_ticket_reply(query, reply)
-            window = ticket["window"]
-            bind_owner(bridge, policy, expected, reply["comment"], reply["run"], window["window_id"])
-            need(ticket["producer_id"] == policy["owner_id"] and window["resource"] == RESOURCE
-                 and (window["issue_id"], window["registration_id"], window["target_revision"]) ==
-                 (site["issue_id"], site["registration_id"], site["target_revision"])
-                 and site["slot_id"] in window["slot_ids"] and valid_uuid(window["window_id"]),
-                 "native producer or scheduling evidence differs from the exact original claim")
-            return ticket
-
-        result = supervisor.submit(expected, read)
-    print(json.dumps(result, ensure_ascii=False))
-    return 0 if result["status"] not in ("reconcile", "terminal_rejected") else 2
-
-
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("peer", choices=("mac", "win"))
-    p.add_argument("action", choices=("probe", "check", "run", "_worker"))
+    p.add_argument("peer", choices=("mac",))
+    p.add_argument("action", choices=("probe", "check", "run"))
     p.add_argument("issue", nargs="?")
     p.add_argument("registration", nargs="?")
     p.add_argument("revision", nargs="?", type=int)
     p.add_argument("slot", nargs="?")
     p.add_argument("comment", nargs="?")
-    p.add_argument("--run")
     args = p.parse_args(argv)
     try:
         need(sys.flags.isolated and sys.dont_write_bytecode, "use managed Python with -I -B")
@@ -326,9 +277,6 @@ def main(argv=None):
         need(args.action == "probe" or all((args.issue, args.registration, args.revision, args.slot)),
              "provide the exact Issue, registration, target revision and native slot")
         bridge = transport(policy["authority_bridge"])
-        if args.peer == "win":
-            return win_main(args, policy, bridge)
-        need(args.action != "_worker" and args.run is None, "Mac does not dispatch a worker or accept a supplied Run ID")
         host = policy["ssh_host"]
         need(isinstance(host, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._@:-]*", host), "invalid authorized SSH alias")
         command = ["/usr/bin/ssh", "-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oConnectTimeout=15",
