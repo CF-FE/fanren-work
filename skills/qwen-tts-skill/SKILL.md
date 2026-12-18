@@ -9,7 +9,7 @@ description: 为凡人演义说书二创项目维护外置角色声线与旁白�
 
 ## 受管生产写入
 
-领用、首录、返工及采用分别核权。Win 生产核本机主责 Run、父领用和同版槽位。样板、隔离验收及 SSH 都不授录音权。权重拒读停该步，禁止转交令牌、提权直调或复制模型。断连沿原号核 Guard、Job、文件及原帖。样板接续须有原签认和协调员交接，复读装配索引后由负责人具名核收，不代签或重复采用。旧单仅查[现存证据](https://github.com/CF-FE/multica-4-dot/blob/main/authorization/docs/windows-audio.md)，不还原脚本或重生成。
+领用、首录、返工及采用分别核权。跨岗收到 NATIVE-HANDOFF/1，仅原卡承办岗在 Win 本机 Run 用 continuation --delegated，重验父领用、同版槽位、原调度与 GPU 窗口。样板、隔离验收及 SSH 都不授录音权。权重拒读停该步，禁止转交令牌、提权直调或复制模型。断连沿原号核 Guard、Job、文件及原帖。样板核原签认、协调员交接和装配索引。原号交负责人具名核收。旧单仅查[现存证据](https://github.com/CF-FE/multica-4-dot/blob/main/authorization/docs/windows-audio.md)，不还原脚本或重生成。
 
 ## 按用途核对证据
 
