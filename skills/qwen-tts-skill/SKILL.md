@@ -9,7 +9,7 @@ description: 为凡人演义说书二创项目维护外置角色声线与旁白�
 
 ## 受管生产写入
 
-领用、首录、返工与正式采用分别核权。样板不授权四槽。Win 监督器与角色录音共用 managed_voice，核本机原生 Run、父领用及同版槽位。缺权停该步，禁止借用 Mac 令牌。断连按原执行号核 Guard、Job、文件和原卡，不换槽。旧单仅查[现存证据](https://github.com/CF-FE/multica-4-dot/blob/main/authorization/docs/windows-audio.md)，不还原脚本或重生成。
+领用、首录、返工及采用分别核权。Win 生产核本机主责 Run、父领用和同版槽位。样板、隔离验收及 SSH 都不授录音权。权重拒读停该步，禁止转交令牌、提权直调或复制模型。断连按原执行号核 Guard、Job、文件和原卡，不换槽。旧单仅查[现存证据](https://github.com/CF-FE/multica-4-dot/blob/main/authorization/docs/windows-audio.md)，不还原脚本或重生成。
 
 ## 按用途核对证据
 
