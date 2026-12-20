@@ -1,6 +1,7 @@
 # 教程与操作说明
 
 - [凡人项目创作资料与使用顺序](production-reference-guide.md) — 封面、台本、角色配音及访问边界。凡人封面依[制作流程与验收规范](../skills/fanren-yanyi-storytelling/references/15-series-cover-consistency.md)办理，可按需查[封面案例](../assets/covers/)。
+- [新篇章原料一次性交办](production-reference-guide.md#新篇章原料一次性交办) — 整篇交付、核收、分集与缺段接续。
 - [凡人项目字幕制作交付契约](contracts/subtitle.md) — 单集字幕的委派、交件、复核与换轨处理。
 - [首次续制合同的原批准读回](continuation-contract.md) — 从原提案生成同号审批输入，核对具名回执并接回单集绑定。
 - [Windows 受管语音桥](audio-episode-binding.md) — Mac 转发、Windows 本机验权和旧绑定归档。
