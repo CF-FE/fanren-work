@@ -1,7 +1,5 @@
 # 凡人项目创作资料与使用顺序
 
-首次画新角色，先按[角色绘画素材契约](contracts/character-art.md)查分期描述并建卡；已有角色只补变化，按当场身份与动作选材。
-
 本页是 Multica 执行者可直接读取的项目资料入口。不依赖个人协作空间或 Hindsight 权限。GitHub 仓库维护共用规范、可公开复用的资料与版本；Multica 原 Issue 记录当次任务、获准底本／采用件、负责人和验收。两者职责不同。
 
 ## 凡人项目负责人的项目职责
@@ -49,11 +47,13 @@
 
 ## 单集封面
 
-[制作流程与验收规范](../skills/fanren-yanyi-storytelling/references/15-series-cover-consistency.md)规定从选镜、制作到验收的步骤。[固定文字版式](../skills/fanren-yanyi-storytelling/references/series-cover-fixed-layout.md)提供 1:1 画布坐标、样板、题长调整及单集例外。[封面案例](../assets/covers/)和[项目参考](../skills/fanren-yanyi-storytelling/references/fanren-cover-references.md)提供可选成图、技法和反例。
+后续单集按[封面契约 v3](contracts/cover.md)交办，新绘与重绘按[角色绘画素材契约](contracts/character-art.md)准备人物资料。在途沿原约定。仅换字保留获准底图，复核用字、排版和受影响部分。
 
-1. **定内容和展示目标。** 读本集冻结台本与获准章段，写清所画瞬间的角色形态、动作和关系，判断观众在缩图至少要认出什么。角色文字考据和已采用人物参照各按实际范围使用。
-2. **定本篇方向和本集变化。** 按任务选实际参考，在原卡记图号、版本及参考用途。有适用的已采用成品时，可对照其中的字形、版式或角色画法。要调整整篇方向，先以同一剧情和文案比较方向样张，再按已确认的范围扩批。
-3. **按同版分项验图并核证。** 设计师直接看同版 160px 带字图和高清，留下具名结论。安排遮题首读时，另留原话与查看条件。质量团队核版本、原件、覆盖范围和结论，项目负责人沿原卡核收。
+- **负责人**　原卡固定契约版本和本集关键一幕，指定同阶段角色依据、文案、用途和接回人。向设计与独审提供可读的同版材料。核收时分别明确单集成图、人物参照和篇章方向的采用范围，留下后续可复用的版本与变化。
+- **设计师**　从冻结台本选出本集独有的动作或反应。新角色先查源建卡，同阶段角色实看已确认参照，只补变化。按当场归属、形态和时点取舍。本人实看高清与两张 160px 图，具名自检并交分层源，自检不代独审。
+- **质量岗**　由未参与该版制作或修订者独审。按约先看遮题图，再核带字缩图和高清。对照同阶段人物与篇章样板，核主戏、动作归属、缩图可读性、装帧和人物差异。写明证据、影响与未验项，不代签采用。
+
+按[制作流程](../skills/fanren-yanyi-storytelling/references/15-series-cover-consistency.md)选镜、制图和验收，按[固定版式](../skills/fanren-yanyi-storytelling/references/series-cover-fixed-layout.md)核排字。选用[封面案例](../assets/covers/)与[项目参考](../skills/fanren-yanyi-storytelling/references/fanren-cover-references.md)时注明图号、版本及参考部位。调整整篇方向，先以同一剧情和文案比较方向样张，再按已确认的范围扩批。
 
 ## 真人听审与放行
 
