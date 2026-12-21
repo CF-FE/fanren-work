@@ -14,6 +14,8 @@
 
 声音仍通过角色 ID 和正式配置解析。旧 `speaker` 不得覆盖角色；同名身份待核、内嵌引号 `REVIEW_REQUIRED` 等路由不能自动成为已分配对白。已知 reserve canonical 可以完成归属标注，但没有可用声线时明确阻断渲染，不能用旁白代读。固定声线身份；逐句情绪从该角色的 `emotion_overrides` 选择。CustomVoice 角色空 instruct 模板须结合 `emotion_key` 与该句 `scene_intent` 生成非空指令，也可提交绑定台词哈希的 `performance`，或精确同文复用 `tested_scene_examples`；记录实际 `applied_scene_instruct`。情绪表演不能改 speaker、language 或 DSP，不能把一条示例的情境套给所有台词。
 
+恢复登记先按作品、角色、版本摘要和用途查现役库及在途。仅有历史摘要、无读权或回执未知时，沿原号核实，不补写。确认未登记时，唯一有权写者按现有入口核可信原件、有效批准与模型修订，按当前时间新登记，读回真实 ID、修订和批准绑定。Base 另比对合同、参考 WAV 和文本摘要。冲突、撤销、过期或读回不一致时停相关使用，禁止覆盖旧账、倒签或另造批准号。
+
 正式 `voice_contract_refs` 指定 Base 固定参考时，先按 canonical 读取并核验外置契约，旧 CustomVoice 声线、同文示例、generation 和 seed 都只作历史。通过重复的 `--voice-contract <JSON>` 提供契约，本地模型 registry 的 `references` 按 Library ID 绑定参考路径和批准哈希；缺失或不符即停。Base 使用 `create_voice_clone_prompt` → `generate_voice_clone`，不发送 speaker/instruct/emotion；保留该句场景意图作验收资料，明确不能宣称独立情绪控制已经应用。选中声音身份不等于参考 WAV 单独听审或全部句子发音通过。
 
 旁白当前声线以外置正式选声契约为准。历史 `Uncle_Fu / Chinese` 的低稳柔和、稍快及后期 `tempo_multiplier=1.08`、`pitch_shift_semitones=-1` 保留为历史，不覆盖新原创 Base B。`NARRATOR_Base_B` 与韩立可指向同一物理 Base 模型，但参考、prompt、采样参数和种子独立；旁白 B 用显式种子 `20261030`，韩立保持 `20262002`。新 B 使用中性 DSP：0 半音、1.0 倍速、0 dB，不继承历史变速、移调或试听响度增益。这些旁白要求也不能继承为所有角色的低稳、平调限制。Qwen API 参数与 DSP 数值分层，具体能力和限制见 model-workflow.md（外部资料 `references/model-workflow.md`）。
