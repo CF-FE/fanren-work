@@ -664,6 +664,19 @@
       "permission_ref": "docs/voice-sample-adoption-records.md#旁白-base-b-固定参考",
       "adoption_scope": "EXACT_ORIGINAL_WAV_BYTES_AS_IS_ONLY",
       "production_authorized_by_archive": false
+    },
+    {
+      "role_id": "C001",
+      "role_name": "韩立",
+      "sample_id": "BaseA",
+      "path": "assets/voice-samples/C001/base-a-selected-audition-v2.mp3",
+      "bytes": 245804,
+      "sha256": "b47bcce3fb5b2b83255f0622b9d2331ed0894953ac6945ade2c93e78b2081f40",
+      "adoption_ref": "docs/voice-sample-adoption-records.md#韩立-base-a-已选试听",
+      "source_ref": "docs/voice-sample-adoption-records.md#韩立-base-a-已选试听",
+      "permission_ref": "docs/voice-sample-adoption-records.md#归档授权",
+      "adoption_scope": "EXACT_SELECTED_BASE_A_AUDITION_MP3_BYTES_AS_IS_ONLY",
+      "production_authorized_by_archive": false
     }
   ]
 }

@@ -560,10 +560,11 @@
       "role_name": "韩立",
       "sample_id": "BaseA",
       "sha256": "b47bcce3fb5b2b83255f0622b9d2331ed0894953ac6945ade2c93e78b2081f40",
-      "state": "source_not_obtained",
+      "state": "stored_in_this_revision",
       "adoption_scope": "对15.28秒A固定参考Base输出的声线选择；不批准原始VoiceDesign A/B，不启动01重制",
-      "path": null,
-      "production_authorized_by_archive": false
+      "path": "assets/voice-samples/C001/base-a-selected-audition-v2.mp3",
+      "production_authorized_by_archive": false,
+      "bytes": 245804
     }
   ],
   "historical_shared_adoption": [
