@@ -14,6 +14,8 @@
 
 声音仍通过角色 ID 和正式配置解析。旧 `speaker` 不得覆盖角色；同名身份待核、内嵌引号 `REVIEW_REQUIRED` 等路由不能自动成为已分配对白。已知 reserve canonical 可以完成归属标注，但没有可用声线时明确阻断渲染，不能用旁白代读。固定声线身份；逐句情绪从该角色的 `emotion_overrides` 选择。CustomVoice 角色空 instruct 模板须结合 `emotion_key` 与该句 `scene_intent` 生成非空指令，也可提交绑定台词哈希的 `performance`，或精确同文复用 `tested_scene_examples`；记录实际 `applied_scene_instruct`。情绪表演不能改 speaker、language 或 DSP，不能把一条示例的情境套给所有台词。
 
+现任项目负责人兼任本项目 Library 核读经办。核当下任命、原委托、期限与停令。从生产实际读取的配置或获权导出核库标识、版本、批准和参考绑定。登记目录与单集输入分别核证。独审人从可追溯来源独立比对，不能把本人两份回执重复计证。无独立依据不发核源结论。平台共享默认项、其他项目及受限原件不随任命开放。换任停新、核在途和已耗，历史有效决定按原范围引用。
+
 恢复登记先按作品、角色、版本摘要和用途查现役库及在途。仅有历史摘要、无读权或回执未知时，沿原号核实，不补写。确认未登记时，唯一有权写者按现有入口核可信原件、有效批准与模型修订，按当前时间新登记，读回真实 ID、修订和批准绑定。Base 另比对合同、参考 WAV 和文本摘要。冲突、撤销、过期或读回不一致时停相关使用，禁止覆盖旧账、倒签或另造批准号。
 
 正式 `voice_contract_refs` 指定 Base 固定参考时，先按 canonical 读取并核验外置契约，旧 CustomVoice 声线、同文示例、generation 和 seed 都只作历史。通过重复的 `--voice-contract <JSON>` 提供契约，本地模型 registry 的 `references` 按 Library ID 绑定参考路径和批准哈希；缺失或不符即停。Base 使用 `create_voice_clone_prompt` → `generate_voice_clone`，不发送 speaker/instruct/emotion；保留该句场景意图作验收资料，明确不能宣称独立情绪控制已经应用。选中声音身份不等于参考 WAV 单独听审或全部句子发音通过。
