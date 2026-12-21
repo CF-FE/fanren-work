@@ -1,6 +1,6 @@
 # 凡人项目音频制作交付契约
 
-**v1.1 · 2026-12-21 · 凡人项目负责人维护**　适用于单集受管录音、返工与音轨核收。沿用[通用交付契约 v1](https://github.com/CF-FE/multica-4-dot/blob/4905618aeb8d79e4b9f1beeaa496873cf2f74b5e/docs/v3/contracts/delivery.md)（文件 SHA-256 为 `b6119ce23f04650b52176704e40ff2d347c171b95cb4555cc95becbb0f9285bb`）。原 Issue 明示本页的固定提交与路径，或附同版文件及摘要，补本次范围、差异与接回人。已有证据直接引用。
+**v1.2 · 2026-12-21 · 凡人项目负责人维护**　适用于单集受管录音、返工与音轨核收。沿用[通用交付契约 v1](https://github.com/CF-FE/multica-4-dot/blob/4905618aeb8d79e4b9f1beeaa496873cf2f74b5e/docs/v3/contracts/delivery.md)（文件 SHA-256 为 `b6119ce23f04650b52176704e40ff2d347c171b95cb4555cc95becbb0f9285bb`）。原 Issue 明示本页的固定提交与路径，或附同版文件及摘要，补本次范围、差异与接回人。已有证据直接引用。
 
 ## 从哪里找声音
 
@@ -10,7 +10,7 @@
 |---|---|---|
 | 找既有角色的声音 | [样片库](../../assets/voice-samples/README.md) · [可取索引](../../assets/voice-samples/index.json) · [盘点](../../assets/voice-samples/inventory.json) · [采用记录](../voice-sample-adoption-records.md) | 以角色 ID、样片 ID、版本、摘要和采用范围定位。盘点有记录但索引没有时，回原交付核实。成音、试听件、固定参考不能互换。归档本身不授权训练、克隆或生产 |
 | 普通新配角用内置音色 | [本地 Qwen Skill](../../skills/qwen-tts-skill/SKILL.md)与下表 | 核当集获准的 CustomVoice 模型修订、实际 speaker、语言和逐句指令。首次明示采用内置预置时，合同与登记绑定同一预置，使用该角色首槽冻结原句，无须参考 WAV。已有参考约定不因缺件改走此路。无既定声线时，负责人可在委托和预算内首次采用，无需旧集先例 |
-| 固定声线续用 | [模型绑定与原件核对](../../skills/qwen-tts-skill/references/production-details.md#输入与声线) | Base 核有效合同、参考 WAV、逐字稿、摘要、Library 登记与批准绑定。缺登记先查权威入口及在途，确缺且原件和许可齐才由唯一有权写者新登并读回。未读或结果未知沿原号对账 |
+| 固定声线续用 | [模型绑定与原件核对](../../skills/qwen-tts-skill/references/production-details.md#输入与声线) | Base 核有效合同、参考 WAV、逐字稿、摘要、Library 登记与批准绑定。获准入口无法提供本次有效登记时，负责人可按[项目规范](../production-reference-guide.md#项目资源管理)自主重建隔离候选。原库补写须确证缺失。生效前独立核源、许可、撤销与在途，按唯一写者和消费入口核读回。候选不放行录音 |
 | 新设计专属音色 | [新角色配音步骤](../../skills/qwen-tts-skill/references/voice-direction.md#新角色配音) | 预置无法满足时，另核 VoiceDesign 实际可用性、试制权限和额度。设计描述、候选试音、独审与选定、固定参考及逐字稿、登记依次核实。身份实质变化按保留决定办理，韩立与旁白换声由公子决定 |
 
 **查样片示例。** 在索引按 `role_id=C130` 找六足，按 `sample_id` 区分同角色多条记录，再沿 `adoption_ref` 和 `permission_ref` 查用途，获准取件后核字节数与 SHA-256。韩立的选声试听件与 Base 参考音分别定位，旁白查自身合同，不能据角色库未收录判断原声丢失。
