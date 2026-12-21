@@ -651,6 +651,19 @@
       "permission_ref": "docs/voice-sample-adoption-records.md#归档授权",
       "adoption_scope": "EXACT_ORIGINAL_WAV_BYTES_AS_IS_ONLY",
       "production_authorized_by_archive": false
+    },
+    {
+      "role_id": "NARRATOR",
+      "role_name": "旁白",
+      "sample_id": "base-b-fixed-reference-v3",
+      "path": "assets/voice-samples/NARRATOR/base-b-fixed-reference-v3.wav",
+      "bytes": 321644,
+      "sha256": "b8825ed22238ccd59a348b2f22921f7d888502b9eb1da957d379bafc4ca1643f",
+      "adoption_ref": "docs/voice-sample-adoption-records.md#旁白-base-b-固定参考",
+      "source_ref": "docs/voice-sample-adoption-records.md#旁白-base-b-固定参考",
+      "permission_ref": "docs/voice-sample-adoption-records.md#旁白-base-b-固定参考",
+      "adoption_scope": "EXACT_ORIGINAL_WAV_BYTES_AS_IS_ONLY",
+      "production_authorized_by_archive": false
     }
   ]
 }
