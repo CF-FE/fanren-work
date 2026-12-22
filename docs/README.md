@@ -1,5 +1,6 @@
 # 教程与操作说明
 
+- [字幕制作手册](manuals/subtitle.md) · [字幕执行模板](templates/subtitle.md) — 候选方法与建卡示例。项目手册归入 `docs/manuals/`，模板归入 `docs/templates/`，同名知识库分类在 `fanren-work/` 下。
 - [凡人项目创作资料与使用顺序](production-reference-guide.md) — 封面、台本、角色配音及访问边界。凡人封面按[封面契约 v3](contracts/cover.md)交办，依[制作流程与验收规范](../skills/fanren-yanyi-storytelling/references/15-series-cover-consistency.md)办理，可按需查[封面案例](../assets/covers/)。
 - [新篇章原料一次性交办](production-reference-guide.md#新篇章原料一次性交办) — 整篇交付、核收、分集与缺段接续。
 - [凡人项目字幕制作交付契约](contracts/subtitle.md) — 单集字幕的委派、交件、复核与换轨处理。
