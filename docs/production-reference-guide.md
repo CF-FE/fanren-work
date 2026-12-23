@@ -48,7 +48,7 @@
 
 按实际分工，在原卡引用[音频制作](contracts/audio.md)、[字幕制作](contracts/subtitle.md)或[封面制作](contracts/cover.md)的固定版本。封面全部文字使用免费可商用的开源字体，按封面契约核实实际文件与许可。临时录音岗位按音频契约核单件授权、执行条件与退出。项目契约不自动变更在途约定。
 
-音频任务按[执行模板](templates/audio.md)只填本集差异，沿[音频作业手册](manuals/audio.md)先核首件至交回的路径。共用入口变动由原维护方交回适用证据，音频岗接续首个可办步骤。手册和模板只按原卡选版使用。
+音频任务按[音频契约](contracts/audio.md)定版，原卡只补本集差异。按[音频 Skill](../skills/fanren-audio/SKILL.md)核首件、输入和回程。状态未知先按原号对账，停令继续有效。
 
 ## 新篇章原料一次性交办
 
@@ -71,7 +71,7 @@
 - **设计师**　从冻结台本选出本集独有的动作或反应。新角色先查源建卡，同阶段角色实看已确认参照，只补变化。按当场归属、形态和时点取舍。本人实看高清与两张 160px 图，具名自检并交分层源，自检不代独审。
 - **质量岗**　由未参与该版制作或修订者独审。按约先看遮题图，再核带字缩图和高清。对照同阶段人物与篇章样板，核主戏、动作归属、缩图可读性、装帧和人物差异。写明证据、影响与未验项，不代签采用。
 
-按[制作流程](../skills/fanren-yanyi-storytelling/references/15-series-cover-consistency.md)选镜、制图和验收，按[固定版式](../skills/fanren-yanyi-storytelling/references/series-cover-fixed-layout.md)核排字。选用[封面案例](../assets/covers/)与[项目参考](../skills/fanren-yanyi-storytelling/references/fanren-cover-references.md)时注明图号、版本及参考部位。调整整篇方向，先以同一剧情和文案比较方向样张，再按已确认的范围扩批。
+按[视觉 Skill](../skills/fanren-visual/SKILL.md)选镜、制图和验收，按[固定版式](../skills/fanren-yanyi-storytelling/references/series-cover-fixed-layout.md)核排字。选用[封面案例](../assets/covers/)与[项目参考](../skills/fanren-yanyi-storytelling/references/fanren-cover-references.md)时注明图号、版本及参考部位。调整整篇方向，先以同一剧情和文案比较方向样张，再按已确认的范围扩批。
 
 ## 真人听审与放行
 

@@ -42,7 +42,7 @@
 
 **标题**：《脚滑的小子》｜〈篇章〉〈集号〉〈题名〉｜整集音频制作与验收
 
-**交付**：最终 WAV、MP3、SRT、台本版本及核验清单；封面和嵌入要求另填；含凡人单集封面时，登记所用[封面参照](../../assets/covers/)及[同版复核](../../skills/fanren-yanyi-storytelling/references/15-series-cover-consistency.md)回执；不含发布。**主责**：〈现任项目负责人〉；**独立验收**：〈具名人员／约定方式〉。
+**交付**：最终 WAV、MP3、SRT、台本版本及核验清单；封面和嵌入要求另填；含凡人单集封面时，登记所用[封面参照](../../assets/covers/)及[同版复核](https://github.com/CF-FE/fanren-work/blob/d26d2a04f85e4b9d7e5139a79b6e54dd9e478261/skills/fanren-yanyi-storytelling/references/15-series-cover-consistency.md)回执；不含发布。**主责**：〈现任项目负责人〉；**独立验收**：〈具名人员／约定方式〉。
 
 **输入**：本集路线图 ID 和版本、原著起止及剧情接缝、说书与配音规范入口、角色声线基线、素材清单、已批准的执行入口及输出目录。
 
@@ -56,6 +56,6 @@
 
 - [项目工作流索引](../../workflows/README.md)：Multica 原卡为实时进展与验收依据；仓库维护流程文档和工具。
 
-- [说书技能入口](../../skills/fanren-yanyi-storytelling/SKILL.md)与[配音技能入口](../../skills/qwen-tts-skill/SKILL.md)：实际制作按项目已装载版本与依赖执行。
+- [说书技能入口](https://github.com/CF-FE/fanren-work/blob/d26d2a04f85e4b9d7e5139a79b6e54dd9e478261/skills/fanren-yanyi-storytelling/SKILL.md)与[配音技能入口](https://github.com/CF-FE/fanren-work/blob/d26d2a04f85e4b9d7e5139a79b6e54dd9e478261/skills/qwen-tts-skill/SKILL.md)：实际制作按项目已装载版本与依赖执行。
 
 - [声音样片归档规范](../voice-sample-archive.md)：只在明确采纳及允许公开的范围归档；本 ADR 不包含任何音频、私有资料、原生回执、实际路径或凭据。

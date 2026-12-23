@@ -1,6 +1,6 @@
 # 魔金山脉 01–08 封面制作案例
 
-八张封面集中展示了同一篇章如何用相近的题字和装帧讲不同的单集剧情。各集可按需要取用其中的版式、构图或光影经验。实际制作以[单集封面制作流程与验收规范](../../skills/fanren-yanyi-storytelling/references/15-series-cover-consistency.md)为入口。[案例图索引](README.md)
+八张封面集中展示了同一篇章如何用相近的题字和装帧讲不同的单集剧情。各集可按需要取用其中的版式、构图或光影经验。实际制作以[视觉 Skill](../../skills/fanren-visual/SKILL.md)为入口。[案例图索引](README.md)
 
 ## 历史材料与实物核验
 

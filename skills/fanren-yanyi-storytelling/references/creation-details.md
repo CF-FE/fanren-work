@@ -133,6 +133,6 @@ roadmap是当前授权范围内整部演义的核心创作基线。单集开始�
 
 ## 连续制作与收尾的增量经验（2026-10-24）
 
-逐批完整回读、真实容量／分卷工作集及断点恢复见[Qwen连续制作入口](https://github.com/CF-FE/fanren-work/blob/main/skills/qwen-tts-skill/SKILL.md)，完整短语组映射而不造词内时间见字幕证据补充（外部资料 `../qwen-tts-skill/references/subtitle-validation.md#phrase-group-mapping`），一次B中间源保护见19号补充（外部资料 `references/19-postprocessing-and-tianyuan-b.md#once-b-recovery`）。沿既有证据与状态，不复制全量台账，不以文档更新扩大制作或清理授权。
+逐批完整回读、真实容量／分卷工作集及断点恢复见[Qwen连续制作入口](https://github.com/CF-FE/fanren-work/blob/main/skills/qwen-tts-skill/README.md)，完整短语组映射而不造词内时间见字幕证据补充（外部资料 `../qwen-tts-skill/references/subtitle-validation.md#phrase-group-mapping`），一次B中间源保护见19号补充（外部资料 `references/19-postprocessing-and-tianyuan-b.md#once-b-recovery`）。沿既有证据与状态，不复制全量台账，不以文档更新扩大制作或清理授权。
 
 本次为2.2.5规范源修订；便携ZIP与已安装skill未同步，不能当作已部署生产能力。当前制作继续使用其冻结输入与代码，不因本修订改CURRENT或重跑成功层。

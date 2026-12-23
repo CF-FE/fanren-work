@@ -1,11 +1,6 @@
----
-name: qwen-tts-skill
-description: 凡人 Qwen 引擎专用。用于声线资产、角色参数、受管写入、语速放行及原号恢复。单集制作和验收从 fanren-audio 进入。
----
+# Qwen 引擎与回程参考
 
-# 凡人演义 Qwen 说书
-
-限定凡人项目。按原卡定版和实际环境核权，拆卡不改变 Guard 原绑定、领用或回程。仅在[单集音频](../fanren-audio/SKILL.md)需要 Qwen 技术能力时展开对应章节。字幕交接按[字幕入口](../fanren-subtitle/SKILL.md)办理。
+仅供已有 Qwen 技术链路查阅。停令继续有效。按原卡定版和实际环境核权，拆卡不改变 Guard 原绑定、领用或回程。仅在[单集音频](../fanren-audio/SKILL.md)需要 Qwen 技术能力时展开对应章节。字幕交接按[字幕入口](../fanren-subtitle/SKILL.md)办理。
 
 ## 声线资产
 

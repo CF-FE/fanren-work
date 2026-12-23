@@ -19,4 +19,4 @@
 
 魔金山脉和广寒仙境两篇的历史制作证据、可借用的技法和适用条件，见[制作案例](production-case.md)。
 
-实际制作按[单集封面制作流程与验收规范](../../skills/fanren-yanyi-storytelling/references/15-series-cover-consistency.md)办理。选用哪张成图、参考哪一部分，在本集简报中登记。[项目参考](../../skills/fanren-yanyi-storytelling/references/fanren-cover-references.md)另收相关案例和角色参照入口。
+实际制作按[视觉 Skill](../../skills/fanren-visual/SKILL.md)办理。选用哪张成图、参考哪一部分，在本集简报中登记。[项目参考](../../skills/fanren-yanyi-storytelling/references/fanren-cover-references.md)另收相关案例和角色参照入口。
