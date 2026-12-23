@@ -11,7 +11,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageChops
 from fontTools.ttLib import TTFont
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 REGIONS = {
     "program": (.347, .016, .653, .056), "chapter": (.144, .056, .856, .118),
     "line1": (.208, .116, .793, .204), "line2": (.208, .203, .793, .293),
@@ -401,18 +401,24 @@ def verify(a):
             "same_source":m["status"]["same_source"]}
 
 
-def character(a):
+def art_asset(a):
     brief=Path(a.spec)
     card=json.loads(brief.read_text(encoding="utf-8"))
-    fields=("identity","stage","evidence","required","forbidden","delta","version","usage","rights")
+    illustration = a.command.startswith("illustration")
+    fields = ("version", "usage", "rights", "evidence", "required", "forbidden", "delta")
+    fields += ("episode_id", "main_action") if illustration else ("identity", "stage")
     record={k:required_text(card,k) for k in fields}
+    if illustration:
+        if not re.fullmatch(r"[0-9]{2}-[0-9]{2}", record["episode_id"]) or record["episode_id"].endswith("-00"):
+            raise ValueError("invalid illustration episode")
+        record["kind"] = "illustration"
     image=exact_file(brief.parent,card["art"]["path"],card["art"]["sha256"])
     with Image.open(image) as im:
         if im.format!="PNG" or getattr(im,"n_frames",1)!=1:
-            raise ValueError("character art must be a single-frame PNG")
+            raise ValueError("art must be a single-frame PNG")
         im.load()
     record["art"]={"path":"art.png",**record_file(image)}
-    if a.command=="character":
+    if a.command in ("character","illustration"):
         def work(tmp):
             shutil.copyfile(image,tmp/"art.png")
             write_json(tmp/"source.json",record)
@@ -423,7 +429,7 @@ def character(a):
             or any(p.is_symlink() or not p.is_file() for p in root.iterdir())
             or record_file(root/"art.png")!=record_file(image)
             or json.loads((root/"source.json").read_text(encoding="utf-8"))!=record):
-        raise ValueError("character card or art mismatch")
+        raise ValueError("source card or art mismatch")
     return {"mechanical":"PASS","visual":"UNREVIEWED","art":record["art"]}
 
 
@@ -445,10 +451,11 @@ def main():
     vp.add_argument("--spec",help="cross-check against the independently obtained original brief")
     for name in ("preflight","render","export","verify"):
         subs.choices[name].add_argument("--script",help="independent selected turns.json")
-    for cmd in ("character", "character-check"):
+    asset_modes=("character", "character-check", "illustration", "illustration-check")
+    for cmd in asset_modes:
         cp=subs.add_parser(cmd)
         cp.add_argument("--spec",required=True)
-        cp.add_argument("--out" if cmd=="character" else "--package",required=True)
+        cp.add_argument("--out" if not cmd.endswith("-check") else "--package",required=True)
     a=p.parse_args()
     try:
         if a.command=="preflight":
@@ -457,8 +464,8 @@ def main():
                     "artifact_version":spec["version"],"font_glyphs":"covered",
                     "font_license":"supplied_evidence_hash_checked_not_legal_determination",
                     "visual":"UNREVIEWED"}
-        elif a.command in ("character","character-check"):
-            result=character(a)
+        elif a.command in asset_modes:
+            result=art_asset(a)
         else:
             result=globals()[a.command](a)
         print(json.dumps(result,ensure_ascii=False,indent=2))

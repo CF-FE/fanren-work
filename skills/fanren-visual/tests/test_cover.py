@@ -187,6 +187,31 @@ class CoverTests(unittest.TestCase):
 
 
 class CharacterTests(unittest.TestCase):
+    def test_illustration_is_not_cover_or_character(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            art=root/"scene.png"
+            Image.new("RGB",(600,360)).save(art)
+            spec=root/"brief.json"
+            card=dict(episode_id="98-02",main_action="灯亮",evidence="fixture",required="灯",
+                      forbidden="遮挡",delta="夜",version="r1",usage="模拟插画",rights="fixture",
+                      art={"path":"scene.png","sha256":sha(art)})
+            spec.write_text(json.dumps(card))
+            out=root/"ill"
+            def call(mode):
+                args=["--out",out] if mode=="illustration" else ["--package",out]
+                if mode!="verify":
+                    args+=["--spec",spec]
+                return subprocess.run([sys.executable,"-B",str(SCRIPT),mode,*args],capture_output=True).returncode
+            self.assertEqual(call("illustration"),0)
+            self.assertEqual(call("illustration-check"),0)
+            self.assertEqual((out/"art.png").read_bytes(),art.read_bytes())
+            self.assertNotEqual(call("verify"),0)
+            self.assertNotEqual(call("character-check"),0)
+            card["main_action"]="画错动作"
+            spec.write_text(json.dumps(card))
+            self.assertNotEqual(call("illustration-check"),0)
+
     def test_character_only(self):
         with tempfile.TemporaryDirectory() as td:
             root=Path(td)

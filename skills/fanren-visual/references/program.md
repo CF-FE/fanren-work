@@ -62,3 +62,7 @@
 ```
 
 输入为单帧 PNG，可非方形。角色卡路径相对简报，交件为 `art.png` 和 `source.json`。原件和版本号由原卡提供，不从候选包反推。程序不改原卡或索引，不签认身份与权利。
+
+## 单集插画
+
+输入可为非方形单帧 PNG，原卡定尺寸和用途。简报沿用角色素材卡的 version、usage、rights、evidence、required、forbidden、delta、art 字段，用 episode_id 和 main_action 代替 identity、stage。evidence 关联同版话轮、人物阶段与图源。制作岗用 `python scripts/cover.py illustration --spec scene.json --out ill-r1`，质量岗另取原简报和源图运行 `python scripts/cover.py illustration-check --spec scene.json --package ill-r1`。交 art.png 原字节与 source.json，按约附分层源。实看原画、对照主动作与许可。该包没有封面清单，不得作为最终封面装配。
