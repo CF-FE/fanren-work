@@ -1,0 +1,177 @@
+"""Synthetic-only regression. No speech models or external services."""
+import hashlib
+import importlib.util
+import json
+import shutil
+import struct
+import tempfile
+import unittest
+import wave
+from pathlib import Path
+
+MODULE = Path(__file__).resolve().parents[1] / "scripts" / "audio.py"
+spec = importlib.util.spec_from_file_location("fanren_audio", MODULE)
+a = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(a)
+
+def write_json(path, value):
+    path.write_text(json.dumps(value,ensure_ascii=False,indent=2),encoding="utf-8")
+def wav(path, values, rate=24000, channels=1):
+    with wave.open(str(path),"wb") as f:
+        f.setnchannels(channels); f.setsampwidth(2); f.setframerate(rate)
+        f.writeframes(struct.pack("<"+"h"*len(values),*values))
+
+class AudioTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        self.sp = self.base/"script.json"
+        self.mp = self.base/"manifest.json"
+        self.s = {"episode_id":"TEST-01","script_version":"v1",
+                  "status":"candidate_not_frozen","production_authorized":False,
+                  "turns":[{"id":"T001","character_id":"NARRATOR","text":"测试。"},
+                           {"id":"T002","character_id":"C001","text":"且慢！"}]}
+        write_json(self.sp,self.s)
+        self.first=[1000,-1000]*12000
+        self.second=[2000,-2000]*6000
+        wav(self.base/"1.wav",self.first); wav(self.base/"2.wav",self.second)
+        self.m={"schema":a.SCHEMA,"episode_id":"TEST-01","script_version":"v1",
+                "script_sha256":a.sha256(self.sp),"freeze_ref":"synthetic-freeze",
+                "script_review_ref":"synthetic-review","scope":"synthetic-only",
+                "sample_rate_hz":24000,"channels":1,"slots":[]}
+        for i,t in enumerate(self.s["turns"],1):
+            self.m["slots"].append({"turn_id":t["id"],"character_id":t["character_id"],
+                "text_sha256":a.textsha(t["text"]),"stage":"adopted","voice_version":"synthetic",
+                "artifact":f"{i}.wav","sha256":a.sha256(self.base/f"{i}.wav"),
+                "source_ref":"synthetic-source","review_ref":"synthetic-review",
+                "adoption_ref":"synthetic-adoption","gap_after_ms":100 if i==1 else 0})
+        write_json(self.mp,self.m)
+
+    def update(self):
+        write_json(self.mp,self.m)
+
+    def test_real_pcm_metadata_and_hash(self):
+        _,s,r=a.pcm16(self.base/"1.wav",rate=24000)
+        self.assertEqual(r["frames"],24000)
+        self.assertEqual(r["duration_seconds"],1)
+        self.assertEqual(r["peak_pcm16"],1000)
+        self.assertEqual(r["sha256"],a.sha256(self.base/"1.wav"))
+        self.assertEqual(len(s),24000)
+
+    def test_wrong_format_silence_and_bad_digest(self):
+        with self.assertRaises(ValueError):
+            a.pcm16(self.base/"1.wav",rate=16000)
+        with self.assertRaises(ValueError):
+            a.pcm16(self.base/"1.wav",expected_hash="0"*64)
+        wav(self.base/"silent.wav",[0]*240)
+        with self.assertRaises(ValueError):
+            a.pcm16(self.base/"silent.wav")
+
+    def test_truncated_wav(self):
+        p=self.base/"1.wav"
+        p.write_bytes(p.read_bytes()[:-4])
+        with self.assertRaisesRegex(ValueError,"truncated PCM"):
+            a.pcm16(p)
+
+    def test_pace_holds_internal_silence(self):
+        p=self.base/"pace.wav"; wav(p,[0]*2400+[1000]*2400+[0]*2400+[1000]*2400+[0]*2400)
+        standard={"unit":"char","reference_id":"synthetic","reference_units":3,
+                  "reference_effective_frames":7200,"reference_sample_rate_hz":24000,
+                  "minimum_ratio_bps":7500,"target_minimum_ratio_bps":9500,
+                  "target_maximum_ratio_bps":10500,"detector":{"type":"sample_peak","threshold_pcm16":400}}
+        result=a.pace(p,standard,3)
+        self.assertEqual(result["effective_frames"],7200)
+        self.assertEqual(result["ratio_bps"],10000)
+        self.assertEqual(result["count_basis"],"text_estimate")
+        self.assertFalse(result["production_authorized"])
+        self.assertIsNone(result["count_matches_frozen"])
+        different=a.pace(p,standard,3,verified_units=2)
+        self.assertFalse(different["meets_numeric_floor"])
+        self.assertFalse(different["count_matches_frozen"])
+
+    def test_frame_detectors(self):
+        p=self.base/"detectors.wav"; wav(p,[0]*480+[1000]*480+[0]*480+[1000]*480+[0]*240)
+        standard={"unit":"char","reference_id":"synthetic","reference_units":3,
+                  "reference_effective_frames":1440,"reference_sample_rate_hz":24000,
+                  "minimum_ratio_bps":7500,"detector":{"type":"frame_peak","threshold_pcm16":400,"window_ms":20}}
+        for det in ("frame_peak","frame_rms"):
+            standard["detector"]["type"]=det
+            r=a.pace(p,standard,3)
+            self.assertEqual((r["active_start_frame"],r["active_end_frame_exclusive"]), (480,1920))
+            self.assertEqual(r["window_frames"],480)
+            self.assertEqual(r["ratio_bps"],10000)
+
+    def test_levels_window_real_frames(self):
+        r=a.local_levels(self.base/"1.wav",200)
+        self.assertEqual(len(r["windows"]),5)
+        self.assertEqual(r["windows"][-1]["end_frame_exclusive"],24000)
+        self.assertEqual(r["windows"][0]["peak_pcm16"],1000)
+
+    def test_check_complete_and_cap(self):
+        r=a.inspect(self.sp,self.mp)
+        self.assertTrue(r["complete"])
+        self.assertEqual(r["subtotal_seconds"],1.6)
+        self.assertFalse(r["production_authorized"])
+        self.assertEqual(a.inspect(self.sp,self.mp,max_seconds=1)["result"],"incomplete_or_invalid")
+
+    def test_check_missing_and_reject_assemble(self):
+        self.m["slots"].pop(); self.update()
+        r=a.inspect(self.sp,self.mp)
+        self.assertEqual(r["missing"],["T002"])
+        self.assertIsNone(r["within_duration_cap"])
+        with self.assertRaises(ValueError):
+            a.assemble(self.sp,self.mp,self.base/"out")
+        self.assertFalse((self.base/"out").exists())
+
+    def test_check_wrong_text_role_or_pending(self):
+        for key,bad in [("text_sha256","0"*64),("character_id","C999"),("stage","candidate"),("review_ref","")]:
+            old=self.m["slots"][0][key]
+            self.m["slots"][0][key]=bad; self.update()
+            r=a.inspect(self.sp,self.mp)
+            self.assertEqual(r["invalid"][0]["turn_id"],"T001")
+            self.m["slots"][0][key]=old
+
+    def test_duplicate_slot_refused(self):
+        self.m["slots"].append(self.m["slots"][0]); self.update()
+        with self.assertRaisesRegex(ValueError,"duplicate slot"):
+            a.inspect(self.sp,self.mp)
+
+    def test_script_bytes_change_refused(self):
+        self.sp.write_bytes(self.sp.read_bytes()+b" ")
+        with self.assertRaisesRegex(ValueError,"SHA-256 mismatch"):
+            a.inspect(self.sp,self.mp)
+
+    def test_path_traversal_refused(self):
+        self.m["slots"][0]["artifact"]="../1.wav"; self.update()
+        r=a.inspect(self.sp,self.mp)
+        self.assertEqual(r["invalid"][0]["turn_id"],"T001")
+
+    def test_exact_assembly_order_gap_and_receipt(self):
+        dest=self.base/"out"
+        old_script=self.sp.read_bytes()
+        r=a.assemble(self.sp,self.mp,dest)
+        expected=struct.pack("<"+"h"*len(self.first),*self.first)+b"\0"*4800+struct.pack("<"+"h"*len(self.second),*self.second)
+        with wave.open(str(dest/"master.wav"),"rb") as f:
+            self.assertEqual(f.readframes(f.getnframes()),expected)
+        self.assertEqual(r["master"]["pcm_sha256"],hashlib.sha256(expected).hexdigest())
+        self.assertEqual(r["rows"][1]["start_frame"],26400)
+        self.assertEqual(r["subtitle_draft"]["cue_count"],2)
+        self.assertIn("00:00:01,100 --> 00:00:01,600",(dest/"turn-timeline.draft.srt").read_text())
+        self.assertEqual(self.sp.read_bytes(),old_script)
+        self.assertFalse(json.loads((dest/"assembly-receipt.json").read_text())["production_authorized"])
+        with self.assertRaisesRegex(ValueError,"already exists"):
+            a.assemble(self.sp,self.mp,dest)
+        self.assertEqual(a.sha256(dest/"master.wav"),r["master"]["sha256"])
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),"optional FFmpeg not present")
+    def test_mp3_encode_probe_and_decode(self):
+        dest=self.base/"mp3out"
+        r=a.assemble(self.sp,self.mp,dest,mp3_bitrate=128)
+        self.assertTrue(r["mp3"]["full_decode"])
+        self.assertGreater(r["mp3"]["duration_seconds"],1.5)
+        self.assertTrue(r["mp3"]["within_episode_cap"])
+        self.assertEqual(a.probe_mp3(dest/"delivery.mp3")["sha256"],r["mp3"]["sha256"])
+
+if __name__ == "__main__":
+    unittest.main()
