@@ -2,7 +2,7 @@
 name: fanren-audio
 description: 制作与复核凡人演义说书单集音频，处理冻结口播、角色配音、对白语速、局部质量、择版和母带装配，交付同版 WAV、MP3 与逐轮时间轴。用于实际配音、候选修复或已有音轨核收；不负责改写剧情、封面制图或发布。
 metadata:
-  version: "0.2.2"
+  version: "0.2.3"
 ---
 
 # 凡人单集音频
@@ -60,8 +60,9 @@ python3 scripts/audio.py check --script turns.json --turns-sha256 "$TURNS_SHA256
 仅在逐轮完整、同版实物已获采用、获准本地装配时，运行：
 
 ```bash
-# 示例码率须按本件约定替换，仅需母带时去掉 --mp3-bitrate 192 并跳过 MP3 检查
-python3 scripts/audio.py assemble --script turns.json --turns-sha256 "$TURNS_SHA256" --manifest audio-manifest.json --output-dir ./candidate-v1 --mp3-bitrate 192
+# 回执按 ffprobe 音频流实测码率写入。请求值与实测不符时停止交件，保留现场。
+# 示例码率须按本件约定替换，仅需母带时去掉 --mp3-bitrate 128 并跳过 MP3 检查
+python3 scripts/audio.py assemble --script turns.json --turns-sha256 "$TURNS_SHA256" --manifest audio-manifest.json --output-dir ./candidate-v1 --mp3-bitrate 128
 python3 scripts/audio.py mp3 ./candidate-v1/delivery.mp3
 ```
 

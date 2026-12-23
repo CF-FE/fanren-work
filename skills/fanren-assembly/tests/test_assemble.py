@@ -66,6 +66,17 @@ class AssemblyTest(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, ok, result.stderr)
 
+    def test_untrue_bitrate_even_after_rebinding_receipts(self):
+        receipt = self.out.parent / "audio/assembly-receipt.json"
+        audio = json.loads(receipt.read_bytes())
+        audio["mp3"]["bitrate_kbps"] = 192
+        receipt.write_text(json.dumps(audio))
+        self.sub.write_text(json.dumps(dict(json.loads(self.sub.read_bytes()), timeline_sha256=sha(receipt))))
+        self.spec.write_text(json.dumps(dict(json.loads(self.spec.read_bytes()),
+            receipt_sha256=sha(receipt), subtitle_receipt_sha256=sha(self.sub))))
+        self.invoke(ok=False, pin=sha(self.spec))
+        self.assertFalse(self.out.exists())
+
     def test_delivery_and_recheck(self):
         self.invoke()
         self.invoke("check")

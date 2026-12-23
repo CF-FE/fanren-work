@@ -2,7 +2,7 @@
 name: fanren-assembly
 description: 凡人单集成品装配、换件恢复和独立终验。用于核收 MP3、SRT、PNG 同名三件、母带及恢复索引。
 metadata:
-  version: "0.2.1"
+  version: "0.2.2"
 ---
 
 # 凡人单集装配
@@ -13,7 +13,7 @@ metadata:
 
 在受派单集目录准备以下输入，均相对本集 selection.json 定位。目录名可改，内部文件名固定。母带、回执和恢复索引只在获准范围交接。
 
-- audio 内的 master.wav、delivery.mp3、assembly-receipt.json。采用零起点完整轨。核起点、时轴、接缝与实长，最终单集不超过 1200 秒。
+- audio 内的 master.wav、delivery.mp3、assembly-receipt.json。采用零起点完整轨。回执声明 bitrate_kbps 时按 FFprobe 的音频流 bit_rate 重核，冲突交原岗更正。核起点、时轴、接缝与实长，最终单集不超过 1200 秒。
 - subs 内的 episode.srt、subtitle.json。字幕回执须绑定本轨 MP3、原始音频回执、采样率、帧数、纯口播及校时表摘要。变速、插入、裁切或偏移改变时交字幕岗重新核收。
 - cover 内的 original.png、manifest.json。限已采用的同用途高清图。核封面集号、字体与图源授权、独验和实际采用版。
 

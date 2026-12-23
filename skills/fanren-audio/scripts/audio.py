@@ -343,7 +343,7 @@ def probe_mp3(path, expected_frames=None):
     if not cmd:
         fail("ffprobe not available")
     result = subprocess.run([cmd, "-v", "error", "-select_streams", "a",
-                             "-show_entries", "stream=codec_name,sample_rate,channels:format=duration",
+                             "-show_entries", "stream=codec_name,sample_rate,channels,bit_rate:format=duration",
                              "-of", "json", *source], check=True, capture_output=True, text=True)
     data = json.loads(result.stdout)
     streams = data.get("streams", [])
@@ -366,7 +366,11 @@ def probe_mp3(path, expected_frames=None):
     duration = float(data["format"]["duration"])
     if not math.isfinite(duration) or duration <= 0:
         fail("invalid MP3 duration")
-    return {"sha256": sha256(path), "bytes": Path(path).stat().st_size, "duration_seconds": duration,
+    bitrate = int(streams[0].get("bit_rate", 0))
+    if bitrate <= 0:
+        fail("missing MP3 stream bitrate")
+    return {"sha256": digest, "bytes": path.stat().st_size, "duration_seconds": duration,
+            "bitrate_kbps": bitrate / 1000,
             "sample_rate_hz": int(streams[0]["sample_rate"]), "channels": int(streams[0]["channels"]),
             "full_decode": True, "within_episode_cap": duration <= MAX_SECONDS,
             "auditory_quality": "not_performed"}
@@ -442,7 +446,10 @@ def assemble(script_path, manifest_path, output_dir, max_seconds=MAX_SECONDS, mp
             fail("MP3 sample format differs from master")
         if media["duration_seconds"] > max_seconds:
             fail("actual encoded MP3 duration exceeds cap; revise authorized input, do not accelerate")
-        result["mp3"] = {**media, "path": mp3.name, "bitrate_kbps": mp3_bitrate,
+        if media["bitrate_kbps"] != mp3_bitrate:
+            fail(f"MP3 bitrate mismatch: requested {mp3_bitrate} kb/s, measured "
+                 f"{media['bitrate_kbps']:g} kb/s; no completion receipt")
+        result["mp3"] = {**media, "path": mp3.name,
                          "timeline_note": "MP3 encoder delay/padding and delivery playback origin need review"}
     if sha256(script_path) != check["script_sha256"] or sha256(manifest_path) != check["manifest_sha256"]:
         fail("inputs changed during assembly")

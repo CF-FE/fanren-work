@@ -8,13 +8,13 @@ python3 scripts/audio.py wav ./take.wav --rate 24000 --sha256 "$WAV_SHA256"
 python3 scripts/audio.py levels ./take.wav --window-ms 200 --sha256 "$WAV_SHA256" > levels.json
 python3 scripts/audio.py check --script ./turns.json --turns-sha256 "$TURNS_SHA256" --manifest ./audio-manifest.json > check.json
 python3 scripts/audio.py assemble --script ./turns.json --turns-sha256 "$TURNS_SHA256" --manifest ./audio-manifest.json --output-dir ./assembly-v1
-python3 scripts/audio.py assemble --script ./turns.json --turns-sha256 "$TURNS_SHA256" --manifest ./audio-manifest.json --output-dir ./assembly-v2 --mp3-bitrate 192
+python3 scripts/audio.py assemble --script ./turns.json --turns-sha256 "$TURNS_SHA256" --manifest ./audio-manifest.json --output-dir ./assembly-v2 --mp3-bitrate 128
 python3 scripts/audio.py mp3 ./assembly-v2/delivery.mp3 --sha256 "$MP3_SHA256"
 ```
 
 `TURNS_SHA256` 来自原卡已选话轮文件的独立 SHA-256，取其原字节，不按文件名推断。0.2.1 的 assemble 和 verify 必传 `--turns-sha256`，缺失返回参数错误 2。check 可不带以诊断结构，不能据此认定已选版。工具只在指定新目录独占写入，Windows 继承获准父目录权限，不创建额外临时树，不自动删除。失败保留半成品，回执最后写入。缺失、截断或摘要不符均不能交付。
 
-MP3 192 kb/s 仅调用示例，不是项目固定码率。指定 tighter --max-seconds 可小于 1200，不允许大于 1200。已有目录无论成功或不完整都不重写，先对账。输出路径的父目录要真实存在；写新目录时中途故障保留不完整目录，只有完整 receipt 才确认结束。程序仅本地组装，因此执行前另核当前业务许可，尤其是配音及声线相关。每个槽只取声明的采用 WAV，原音签证和保留另沿原索引。
+MP3 128 kb/s 仅为调用示例。按原卡选与采样率兼容的码率。assemble 读取实际音频流 bit_rate，缺失或与请求不符时不写完成回执。verify 复测并逐项核回执。发现旧回执失实时停用该候选，按原卡核实处理，不能直接篡改交件。指定 tighter --max-seconds 可小于 1200，不允许大于 1200。已有目录无论成功或不完整都不重写，先对账。输出路径的父目录要真实存在；写新目录时中途故障保留不完整目录，只有完整 receipt 才确认结束。程序仅本地组装，因此执行前另核当前业务许可，尤其是配音及声线相关。每个槽只取声明的采用 WAV，原音签证和保留另沿原索引。
 
 ## 最简冻结稿 JSON
 

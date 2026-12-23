@@ -35,10 +35,14 @@ def sound(master, mp3, info):
                 raise ValueError("母带截断")
     args = ["-v", "error", "-protocol_whitelist", "file", "-f", "mp3", "-i", str(mp3)]
     streams = json.loads(subprocess.check_output(["ffprobe", *args, "-select_streams", "a",
-        "-show_entries", "stream=codec_name,sample_rate,channels", "-of", "json"]))["streams"]
+        "-show_entries", "stream=codec_name,sample_rate,channels,bit_rate", "-of", "json"]))["streams"]
     if len(streams) != 1 or (streams[0]["codec_name"], streams[0]["sample_rate"],
                              streams[0]["channels"]) != ("mp3", str(rate), 1):
         raise ValueError("交付编码与母带不匹配")
+    if "bitrate_kbps" in info["mp3"]:
+        measured = int(streams[0].get("bit_rate", 0))
+        if measured <= 0 or info["mp3"]["bitrate_kbps"] != measured / 1000:
+            raise ValueError("音频回执码率与实测不符")
     # Count actual gapless decoded frames, not the padded container duration.
     with subprocess.Popen(["ffmpeg", "-nostdin", "-xerror", *args, "-map", "0:a:0",
                            "-f", "s16le", "pipe:1"], stdout=subprocess.PIPE) as proc:

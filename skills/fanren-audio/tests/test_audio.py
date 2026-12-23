@@ -159,7 +159,7 @@ class AudioTests(unittest.TestCase):
         inputs=["--script",self.sp,"--manifest",self.mp]
         def run(command,*args):
             return subprocess.run([sys.executable,"-B",MODULE,command,*inputs,*args],capture_output=True)
-        output=["--output-dir",dest,"--mp3-bitrate","192"]
+        output=["--output-dir",dest,"--mp3-bitrate","128"]
         self.assertEqual(run("assemble",*output).returncode,2)
         self.assertFalse(dest.exists())
         inputs.extend(["--turns-sha256",self.pin])
@@ -225,6 +225,24 @@ class AudioTests(unittest.TestCase):
         self.assertEqual(a.sha256(dest/"master.wav"),r["master"]["sha256"])
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),"optional FFmpeg not present")
+    def test_encoder_rate_mismatch_and_false_receipt(self):
+        dest=self.base/"rate"
+        result=a.assemble(self.sp,self.mp,dest,mp3_bitrate=128,turns_sha256=self.pin)
+        self.assertEqual(result["mp3"]["bitrate_kbps"],128)
+        result["mp3"]["bitrate_kbps"]=192
+        write_json(dest/"assembly-receipt.json",result)
+        with self.assertRaisesRegex(ValueError,"MP3 differs"):
+            a.verify(self.sp,self.mp,dest,result["mp3"]["sha256"],turns_sha256=self.pin)
+        mismatch=self.base/"rate-mismatch"
+        real_probe=a.probe_mp3
+        def different(*args, **kwargs):
+            return {**real_probe(*args, **kwargs), "bitrate_kbps":160}
+        with patch.object(a,"probe_mp3",side_effect=different):
+            with self.assertRaisesRegex(ValueError,"requested 192 kb/s, measured 160"):
+                a.assemble(self.sp,self.mp,mismatch,mp3_bitrate=192,turns_sha256=self.pin)
+        self.assertFalse((mismatch/"assembly-receipt.json").exists())
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires ffmpeg")
     def test_mp3_encode_probe_and_decode(self):
         dest=self.base/"mp3out"
         r=a.assemble(self.sp,self.mp,dest,mp3_bitrate=128, turns_sha256=self.pin)
