@@ -12,7 +12,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 import wave
 from fractions import Fraction
 from pathlib import Path
@@ -221,6 +220,8 @@ def load_inputs(script_path, manifest_path):
     require_text(m.get("freeze_ref"), "freeze_ref")
     require_text(m.get("script_review_ref"), "script_review_ref")
     require_text(m.get("scope"), "scope")
+    if "turns" in s and "frozen_turns" in s:
+        fail("ambiguous turn source: supply only one turn list")
     turns = s.get("turns", s.get("frozen_turns"))
     if not isinstance(turns, list) or not turns:
         fail("script.turns is empty or invalid")
@@ -251,8 +252,11 @@ def load_inputs(script_path, manifest_path):
         fail("mono PCM16 only")
     return s, m, turns, lookup, rate
 
-def inspect(script_path, manifest_path, max_seconds=MAX_SECONDS):
+def inspect(script_path, manifest_path, max_seconds=MAX_SECONDS, *, turns_sha256=None):
+    manifest_hash = sha256(manifest_path)
     s, m, turns, lookup, rate = load_inputs(script_path, manifest_path)
+    if turns_sha256 is not None and m["script_sha256"] != require_hash(turns_sha256, "turns_sha256"):
+        fail("script differs from independently selected turns SHA-256")
     require_int(max_seconds, "max_seconds", 1, MAX_SECONDS)
     rows, missing, invalid = [], [], []
     total = 0
@@ -296,12 +300,14 @@ def inspect(script_path, manifest_path, max_seconds=MAX_SECONDS):
             total += info["frames"] + gap_frames
         except (ValueError, OSError, wave.Error, EOFError) as e:
             invalid.append({"turn_id": ident, "reason": str(e)})
+    check_hash(script_path, m["script_sha256"])
+    check_hash(manifest_path, manifest_hash)
     complete = not missing and not invalid
     within = total <= rate * max_seconds
     # A partial subtotal is never a projected final duration or a complete timeline.
     return {
         "schema": SCHEMA, "episode_id": s["episode_id"], "script_version": s["script_version"],
-        "script_sha256": m["script_sha256"], "manifest_sha256": sha256(manifest_path),
+        "script_sha256": m["script_sha256"], "manifest_sha256": manifest_hash,
         "freeze_ref": m["freeze_ref"], "script_review_ref": m["script_review_ref"], "scope": m["scope"],
         "slot_count": len(turns), "structurally_matched": len(rows), "missing": missing,
         "invalid": invalid, "sample_rate_hz": rate, "subtotal_frames": total,
@@ -365,8 +371,10 @@ def probe_mp3(path, expected_frames=None):
             "full_decode": True, "within_episode_cap": duration <= MAX_SECONDS,
             "auditory_quality": "not_performed"}
 
-def assemble(script_path, manifest_path, output_dir, max_seconds=MAX_SECONDS, mp3_bitrate=None, draft_srt=False):
-    check = inspect(script_path, manifest_path, max_seconds=max_seconds)
+def assemble(script_path, manifest_path, output_dir, max_seconds=MAX_SECONDS, mp3_bitrate=None, draft_srt=False,
+             *, turns_sha256):
+    check = inspect(script_path, manifest_path, max_seconds,
+                    turns_sha256=require_hash(turns_sha256, "turns_sha256"))
     if check["result"] != "structural_match":
         fail(f"assembly refused: {json.dumps({k:check[k] for k in ('missing','invalid','within_duration_cap')}, ensure_ascii=False)}")
     if mp3_bitrate is not None:
@@ -382,81 +390,80 @@ def assemble(script_path, manifest_path, output_dir, max_seconds=MAX_SECONDS, mp
         fail("inputs changed during validation")
     s, m, turns, lookup, rate = load_inputs(script_path, manifest_path)
     base = Path(manifest_path).resolve().parent
-    with tempfile.TemporaryDirectory(prefix=".fanren-audio-", dir=out.parent) as tmp:
-        stage = Path(tmp) / "deliver"
-        stage.mkdir()
-        wav = stage / "master.wav"
-        cue_lines = []
-        expected_pcm = hashlib.sha256()
-        with wave.open(str(wav), "wb") as writer:
-            writer.setnchannels(1)
-            writer.setsampwidth(2)
-            writer.setframerate(rate)
-            for i, (row, turn) in enumerate(zip(check["rows"], turns), 1):
-                if row["turn_id"] != turn["id"] or row["text_sha256"] != textsha(turn["text"]):
-                    fail("input changed during assembly")
-                p = resolve_artifact(base, row["artifact"])
-                data, _, info = pcm16(p, rate=rate, expected_hash=row["sha256"])
-                if info["frames"] != row["frames"]:
-                    fail("frame count changed during assembly")
-                writer.writeframesraw(data)
-                expected_pcm.update(data)
-                gap_bytes = b"\0" * (row["gap_after_frames"] * 2)
-                writer.writeframesraw(gap_bytes)
-                expected_pcm.update(gap_bytes)
-                if draft_srt:
-                    start = milliseconds(row["start_frame"], rate)
-                    end = milliseconds(row["end_frame_exclusive"], rate)
-                    if end <= start:
-                        fail("short slot not representable by whole-ms SRT")
-                    # Full adopted turn interval, including natural silence; draft for subtitle reviewer.
-                    if "\n\n" in turn["text"] or "\r" in turn["text"]:
-                        fail("turn contains ambiguous SRT separator; supply reviewed subtitle line mapping")
-                    cue_lines.append(f"{i}\n{srt_timestamp(start)} --> {srt_timestamp(end)}\n{turn['text']}\n")
-        data, _, wav_info = pcm16(wav, rate=rate)
-        if hashlib.sha256(data).hexdigest() != expected_pcm.hexdigest() or wav_info["frames"] != check["subtotal_frames"]:
-            fail("master PCM does not match selected source PCM plus explicit gaps")
-        if wav_info["duration_seconds"] > max_seconds:
-            fail("master duration exceeded")
-        result = {**check, "result": "assembled_candidate", "playback_origin_frame": 0,
-                  "master": {**wav_info, "path": "master.wav", "pcm_sha256": expected_pcm.hexdigest()}}
-        if draft_srt:
-            srt = stage / "turn-timeline.draft.srt"
-            srt.write_bytes("\n".join(cue_lines).encode("utf-8"))
-            result["subtitle_draft"] = dict(path=srt.name, sha256=sha256(srt), cue_count=len(turns),
-                method="actual_full_turn_sample_boundaries", status="requires_sync_and_text_review")
-        if mp3_bitrate is not None:
-            mp3 = stage / "delivery.mp3"
-            ffmpeg(["-n", "-i", str(wav), "-map", "0:a:0", "-c:a", "libmp3lame", "-b:a", f"{mp3_bitrate}k", str(mp3)])
-            media = probe_mp3(mp3, expected_frames=check["subtotal_frames"])
-            if media["sample_rate_hz"] != rate or media["channels"] != 1:
-                fail("MP3 sample format differs from master")
-            if media["duration_seconds"] > max_seconds:
-                fail("actual encoded MP3 duration exceeds cap; revise authorized input, do not accelerate")
-            result["mp3"] = {**media, "path": mp3.name, "bitrate_kbps": mp3_bitrate,
-                             "timeline_note": "MP3 encoder delay/padding and delivery playback origin need review"}
-        if sha256(script_path) != check["script_sha256"] or sha256(manifest_path) != check["manifest_sha256"]:
-            fail("inputs changed during assembly")
-        (stage / "assembly-receipt.json").write_text(json.dumps(result, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
-        # Publication of a complete new local candidate only; no overwrite of an existing result.
-        if out.exists() or out.is_symlink():
-            fail("output directory appeared; reconcile before retry")
-        # Reserve the destination atomically. If an I/O fault follows, leave the incomplete
-        # new directory for reconciliation, and write receipt last. Do not overwrite.
-        out.mkdir(exist_ok=False)
-        receipt_name = "assembly-receipt.json"
-        for item in sorted(stage.iterdir(), key=lambda p: p.name == receipt_name):
-            with item.open("rb") as src, (out / item.name).open("xb") as dest:
-                shutil.copyfileobj(src, dest, length=1024 * 1024)
-            if sha256(item) != sha256(out / item.name):
-                fail("delivery copy digest mismatch; reconcile existing directory")
+    # Reserve this exact new directory. Inherit its approved parent ACL on Windows.
+    # A failed run leaves evidence here, never recurses into a directory to clean up.
+    out.mkdir(mode=0o777 if os.name == "nt" else 0o700, exist_ok=False)
+    wav = out / "master.wav"
+    cue_lines = []
+    expected_pcm = hashlib.sha256()
+    with wav.open("xb") as stream, wave.open(stream, "wb") as writer:
+        writer.setnchannels(1)
+        writer.setsampwidth(2)
+        writer.setframerate(rate)
+        for i, (row, turn) in enumerate(zip(check["rows"], turns), 1):
+            if row["turn_id"] != turn["id"] or row["text_sha256"] != textsha(turn["text"]):
+                fail("input changed during assembly")
+            p = resolve_artifact(base, row["artifact"])
+            data, _, info = pcm16(p, rate=rate, expected_hash=row["sha256"])
+            if info["frames"] != row["frames"]:
+                fail("frame count changed during assembly")
+            writer.writeframesraw(data)
+            expected_pcm.update(data)
+            gap_bytes = b"\0" * (row["gap_after_frames"] * 2)
+            writer.writeframesraw(gap_bytes)
+            expected_pcm.update(gap_bytes)
+            if draft_srt:
+                start = milliseconds(row["start_frame"], rate)
+                end = milliseconds(row["end_frame_exclusive"], rate)
+                if end <= start:
+                    fail("short slot not representable by whole-ms SRT")
+                # Full adopted turn interval, including natural silence; draft for subtitle reviewer.
+                if "\n\n" in turn["text"] or "\r" in turn["text"]:
+                    fail("turn contains ambiguous SRT separator; supply reviewed subtitle line mapping")
+                cue_lines.append(f"{i}\n{srt_timestamp(start)} --> {srt_timestamp(end)}\n{turn['text']}\n")
+    data, _, wav_info = pcm16(wav, rate=rate)
+    if hashlib.sha256(data).hexdigest() != expected_pcm.hexdigest() or wav_info["frames"] != check["subtotal_frames"]:
+        fail("master PCM does not match selected source PCM plus explicit gaps")
+    if wav_info["duration_seconds"] > max_seconds:
+        fail("master duration exceeded")
+    result = {**check, "result": "assembled_candidate", "playback_origin_frame": 0,
+              "master": {**wav_info, "path": "master.wav", "pcm_sha256": expected_pcm.hexdigest()}}
+    if draft_srt:
+        srt = out / "turn-timeline.draft.srt"
+        with srt.open("xb") as stream:
+            stream.write("\n".join(cue_lines).encode("utf-8"))
+        result["subtitle_draft"] = dict(path=srt.name, sha256=sha256(srt), cue_count=len(turns),
+            method="actual_full_turn_sample_boundaries", status="requires_sync_and_text_review")
+    if mp3_bitrate is not None:
+        mp3 = out / "delivery.mp3"
+        ffmpeg(["-n", "-i", str(wav), "-map", "0:a:0", "-c:a", "libmp3lame", "-b:a", f"{mp3_bitrate}k", str(mp3)])
+        media = probe_mp3(mp3, expected_frames=check["subtotal_frames"])
+        if media["sample_rate_hz"] != rate or media["channels"] != 1:
+            fail("MP3 sample format differs from master")
+        if media["duration_seconds"] > max_seconds:
+            fail("actual encoded MP3 duration exceeds cap; revise authorized input, do not accelerate")
+        result["mp3"] = {**media, "path": mp3.name, "bitrate_kbps": mp3_bitrate,
+                         "timeline_note": "MP3 encoder delay/padding and delivery playback origin need review"}
+    if sha256(script_path) != check["script_sha256"] or sha256(manifest_path) != check["manifest_sha256"]:
+        fail("inputs changed during assembly")
+    # The receipt is the last file. Recheck the delivered bytes before writing it.
+    for key in ("master", "mp3", "subtitle_draft"):
+        if key in result:
+            check_hash(out / result[key]["path"], result[key]["sha256"])
+    receipt = out / "assembly-receipt.json"
+    encoded = (json.dumps(result, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    with receipt.open("xb") as dest:
+        dest.write(encoded)
+    if receipt.read_bytes() != encoded:
+        fail("incomplete receipt; retain the output for reconciliation")
     return result
 
-def verify(script_path, manifest_path, output_dir, mp3_sha256, max_seconds=MAX_SECONDS):
+def verify(script_path, manifest_path, output_dir, mp3_sha256, max_seconds=MAX_SECONDS, *, turns_sha256):
     """Recompute from independent inputs without re-encoding or writing files."""
     out = Path(output_dir)
     receipt = read_json(resolve_artifact(out, "assembly-receipt.json"))
-    check = inspect(script_path, manifest_path, max_seconds=max_seconds)
+    check = inspect(script_path, manifest_path, max_seconds,
+                    turns_sha256=require_hash(turns_sha256, "turns_sha256"))
     if check["result"] != "structural_match":
         fail("incomplete, invalid or overlength sources")
     check["result"] = "assembled_candidate"
@@ -528,6 +535,8 @@ def cli():
     for action in ("check", "assemble", "verify"):
         x=subs.add_parser(action)
         x.add_argument("--script", required=True); x.add_argument("--manifest", required=True)
+        x.add_argument("--turns-sha256", required=action != "check",
+                       help="independent SHA-256 of selected script file (required for assembly and verification)")
         x.add_argument("--max-seconds", type=int, default=MAX_SECONDS)
         if action in ("assemble", "verify"):
             x.add_argument("--output-dir", required=True)
@@ -550,11 +559,11 @@ def cli():
                 check_hash(a.path,a.sha256)
             v=probe_mp3(a.path)
         elif a.action=="verify":
-            v=verify(a.script,a.manifest,a.output_dir,a.mp3_sha256,a.max_seconds)
+            v=verify(a.script,a.manifest,a.output_dir,a.mp3_sha256,a.max_seconds,turns_sha256=a.turns_sha256)
         elif a.action=="check":
-            v=inspect(a.script,a.manifest,a.max_seconds)
+            v=inspect(a.script,a.manifest,a.max_seconds,turns_sha256=a.turns_sha256)
         else:
-            v=assemble(a.script,a.manifest,a.output_dir,a.max_seconds,a.mp3_bitrate,a.draft_srt)
+            v=assemble(a.script,a.manifest,a.output_dir,a.max_seconds,a.mp3_bitrate,a.draft_srt,turns_sha256=a.turns_sha256)
         print(json.dumps(v,ensure_ascii=False,indent=2))
         return 1 if (a.action=="check" and v["result"]!="structural_match") or (
             a.action=="pace" and (not v["meets_numeric_floor"] or v["count_matches_frozen"] is False)) or (

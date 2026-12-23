@@ -2,10 +2,14 @@
 import hashlib
 import importlib.util
 import json
+import math
+import subprocess
+import sys
 import shutil
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 import wave
 from pathlib import Path
 
@@ -33,6 +37,7 @@ class AudioTests(unittest.TestCase):
                   "turns":[{"id":"T001","character_id":"NARRATOR","text":"测试。"},
                            {"id":"T002","character_id":"C001","text":"且慢！"}]}
         write_json(self.sp,self.s)
+        self.pin = a.sha256(self.sp)
         self.first=[1000,-1000]*12000
         self.second=[2000,-2000]*6000
         wav(self.base/"1.wav",self.first); wav(self.base/"2.wav",self.second)
@@ -121,11 +126,11 @@ class AudioTests(unittest.TestCase):
         self.assertEqual(r["missing"],["T002"])
         self.assertIsNone(r["within_duration_cap"])
         with self.assertRaises(ValueError):
-            a.assemble(self.sp,self.mp,self.base/"out")
+            a.assemble(self.sp,self.mp,self.base/"out", turns_sha256=self.pin)
         self.assertFalse((self.base/"out").exists())
 
     def test_check_wrong_text_role_or_pending(self):
-        for key,bad in [("text_sha256","0"*64),("character_id","C999"),("stage","candidate"),("review_ref","")]:
+        for key,bad in [("text_sha256","0"*64),("character_id","C999"),("stage","candidate"),("review_ref",""),("adoption_ref","")]:
             old=self.m["slots"][0][key]
             self.m["slots"][0][key]=bad; self.update()
             r=a.inspect(self.sp,self.mp)
@@ -142,6 +147,61 @@ class AudioTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"SHA-256 mismatch"):
             a.inspect(self.sp,self.mp)
 
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires ffmpeg")
+    def test_two_tone_cli_external_selection(self):
+        for i,hz in enumerate((440,660),1):
+            path=self.base/f"{i}.wav"
+            wav(path,[round(8000*math.sin(math.tau*hz*n/24000)) for n in range(36000)])
+            self.m["slots"][i-1]["sha256"]=a.sha256(path)
+        self.m["slots"][0]["gap_after_ms"]=200
+        self.update()
+        dest=self.base/"tones"
+        inputs=["--script",self.sp,"--manifest",self.mp]
+        def run(command,*args):
+            return subprocess.run([sys.executable,"-B",MODULE,command,*inputs,*args],capture_output=True)
+        output=["--output-dir",dest,"--mp3-bitrate","192"]
+        self.assertEqual(run("assemble",*output).returncode,2)
+        self.assertFalse(dest.exists())
+        inputs.extend(["--turns-sha256",self.pin])
+        self.assertEqual(run("check").returncode,0)
+        result=run("assemble",*output)
+        self.assertEqual(result.returncode,0,result.stdout)
+        receipt=json.loads(result.stdout)
+        self.assertEqual(receipt["subtotal_frames"],76800)
+        self.assertEqual(receipt["rows"][1]["start_frame"],40800)
+        verified=run("verify","--output-dir",dest,"--mp3-sha256",receipt["mp3"]["sha256"])
+        self.assertEqual(verified.returncode,0,verified.stdout)
+        self.assertEqual(json.loads(verified.stdout)["frames"],76800)
+
+    def test_substituted_turns_rejected_even_with_rebound_manifest(self):
+        self.s["turns"].reverse()
+        self.m["slots"].reverse()
+        write_json(self.sp,self.s)
+        self.m["script_sha256"] = a.sha256(self.sp)
+        self.update()
+        out = self.base/"candidate"
+        with self.assertRaisesRegex(ValueError, "independently selected"):
+            a.assemble(self.sp,self.mp,out,turns_sha256=self.pin)
+        self.assertFalse(out.exists())
+
+    def test_ambiguous_turns_rejected(self):
+        self.s["frozen_turns"] = self.s["turns"][::-1]
+        write_json(self.sp,self.s)
+        self.m["script_sha256"] = a.sha256(self.sp)
+        self.update()
+        with self.assertRaisesRegex(ValueError, "ambiguous turn source"):
+            a.inspect(self.sp,self.mp)
+
+    def test_failed_encoding_retains_master_without_success_receipt(self):
+        out = self.base/"interrupted"
+        with patch.object(shutil, "which", return_value="mock"), \
+                patch.object(a, "ffmpeg", side_effect=PermissionError("denied")):
+            with self.assertRaisesRegex(PermissionError, "denied"):
+                a.assemble(self.sp,self.mp,out,mp3_bitrate=128,turns_sha256=self.pin)
+        self.assertEqual(list(out.iterdir()),[out/"master.wav"])
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            a.assemble(self.sp,self.mp,out,turns_sha256=self.pin)
+
     def test_path_traversal_refused(self):
         self.m["slots"][0]["artifact"]="../1.wav"; self.update()
         r=a.inspect(self.sp,self.mp)
@@ -150,7 +210,7 @@ class AudioTests(unittest.TestCase):
     def test_exact_assembly_order_gap_and_receipt(self):
         dest=self.base/"out"
         old_script=self.sp.read_bytes()
-        r=a.assemble(self.sp,self.mp,dest,draft_srt=True)
+        r=a.assemble(self.sp,self.mp,dest,draft_srt=True, turns_sha256=self.pin)
         expected=struct.pack("<"+"h"*len(self.first),*self.first)+b"\0"*4800+struct.pack("<"+"h"*len(self.second),*self.second)
         with wave.open(str(dest/"master.wav"),"rb") as f:
             self.assertEqual(f.readframes(f.getnframes()),expected)
@@ -161,13 +221,13 @@ class AudioTests(unittest.TestCase):
         self.assertEqual(self.sp.read_bytes(),old_script)
         self.assertFalse(json.loads((dest/"assembly-receipt.json").read_text())["production_authorized"])
         with self.assertRaisesRegex(ValueError,"already exists"):
-            a.assemble(self.sp,self.mp,dest)
+            a.assemble(self.sp,self.mp,dest, turns_sha256=self.pin)
         self.assertEqual(a.sha256(dest/"master.wav"),r["master"]["sha256"])
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),"optional FFmpeg not present")
     def test_mp3_encode_probe_and_decode(self):
         dest=self.base/"mp3out"
-        r=a.assemble(self.sp,self.mp,dest,mp3_bitrate=128)
+        r=a.assemble(self.sp,self.mp,dest,mp3_bitrate=128, turns_sha256=self.pin)
         self.assertNotIn("subtitle_draft",r)
         self.assertFalse((dest/"turn-timeline.draft.srt").exists())
         self.assertTrue(r["mp3"]["full_decode"])
@@ -178,41 +238,43 @@ class AudioTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires ffmpeg")
     def test_verify_external_and_timeline(self):
         dest = self.base / "candidate"
-        receipt = a.assemble(self.sp, self.mp, dest, mp3_bitrate=128)
+        receipt = a.assemble(self.sp, self.mp, dest, mp3_bitrate=128, turns_sha256=self.pin)
         args = (self.sp, self.mp, dest)
         digest = receipt["mp3"]["sha256"]
         original = {p: p.read_bytes() for p in dest.iterdir()}
-        self.assertEqual(a.verify(*args, digest)["result"], "verified_files")
+        self.assertEqual(a.verify(*args, digest, turns_sha256=self.pin)["result"], "verified_files")
         self.assertEqual({p: p.read_bytes() for p in dest.iterdir()}, original)
         with self.assertRaisesRegex(ValueError, "SHA-256"):
-            a.verify(*args, "0" * 64)
+            a.verify(*args, "0" * 64, turns_sha256=self.pin)
+        with self.assertRaisesRegex(ValueError, "independently selected"):
+            a.verify(*args, digest, turns_sha256="0"*64)
         with self.assertRaisesRegex(ValueError, "decoded length"):
             a.probe_mp3(dest / "delivery.mp3", expected_frames=1)
         receipt["rows"][1]["start_frame"] -= 1
         write_json(dest / "assembly-receipt.json", receipt)
         with self.assertRaisesRegex(ValueError, "timeline"):
-            a.verify(*args, digest)
+            a.verify(*args, digest, turns_sha256=self.pin)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires ffmpeg")
     def test_optional_draft_verify(self):
         dest = self.base/"draft"
-        r = a.assemble(self.sp,self.mp,dest,mp3_bitrate=128,draft_srt=True)
-        a.verify(self.sp,self.mp,dest,r["mp3"]["sha256"])
+        r = a.assemble(self.sp,self.mp,dest,mp3_bitrate=128,draft_srt=True, turns_sha256=self.pin)
+        a.verify(self.sp,self.mp,dest,r["mp3"]["sha256"], turns_sha256=self.pin)
         (dest/"turn-timeline.draft.srt").write_bytes(b"another version")
         with self.assertRaisesRegex(ValueError, "draft"):
-            a.verify(self.sp,self.mp,dest,r["mp3"]["sha256"])
+            a.verify(self.sp,self.mp,dest,r["mp3"]["sha256"], turns_sha256=self.pin)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires ffmpeg")
     def test_verify_rewritten_master_hash(self):
         dest = self.base / "candidate"
-        receipt = a.assemble(self.sp, self.mp, dest, mp3_bitrate=128)
+        receipt = a.assemble(self.sp, self.mp, dest, mp3_bitrate=128, turns_sha256=self.pin)
         master = dest / "master.wav"
         wav(master, [-1000, 1000] * 12000 + [0] * 2400 + self.second)
         raw, _, info = a.pcm16(master)
         receipt["master"] = dict(info, path=master.name, pcm_sha256=hashlib.sha256(raw).hexdigest())
         write_json(dest / "assembly-receipt.json", receipt)
         with self.assertRaisesRegex(ValueError, "master differs"):
-            a.verify(self.sp, self.mp, dest, receipt["mp3"]["sha256"])
+            a.verify(self.sp, self.mp, dest, receipt["mp3"]["sha256"], turns_sha256=self.pin)
 
 if __name__ == "__main__":
     unittest.main()

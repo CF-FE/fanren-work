@@ -1,4 +1,4 @@
-"""Package approved originals byte-for-byte. No signing, publication or recovery writes."""
+"""Package approved originals byte-for-byte. No signing, network access or publication."""
 import argparse
 from hashlib import sha256
 import json
@@ -7,6 +7,8 @@ import re
 import shutil
 import subprocess
 import wave
+import stat
+import zipfile
 
 from PIL import Image
 
@@ -50,16 +52,25 @@ def sound(master, mp3, info):
             raise ValueError("MP3 解码失败或与母带不同长")
 
 
-def sources(selection):
+def read_selection(selection, pin):
     raw = selection.read_bytes()
+    if sha256(raw).hexdigest() != pin:
+        raise ValueError("选版文件与父级定版摘要不符")
     spec = json.loads(raw)
-    base = selection.resolve().parent
     name = spec["episode"]
     if not re.fullmatch(r"[0-9]{2}-[0-9]{2}", name) or name.endswith("-00"):
         raise ValueError("完整集号应如 12-01")
     for key in ("version", "usage", "adoption"):
         if not isinstance(spec[key], str) or not spec[key].strip():
             raise ValueError(f"缺少 {key}")
+
+    return raw, spec
+
+
+def sources(selection, pin):
+    raw, spec = read_selection(selection, pin)
+    base = selection.resolve().parent
+    name = spec["episode"]
 
     def take(folder, filename):
         path = Path(folder) / filename
@@ -113,8 +124,8 @@ def sources(selection):
     return {name+"."+ext: path for ext, path in files.items()}, index
 
 
-def assemble(mode, selection, out):
-    files, index = sources(selection)
+def assemble(mode, selection, out, pin):
+    files, index = sources(selection, pin)
     delivery = out / "delivery"
     manifest = out / "recovery.json"
     if mode == "build":
@@ -139,12 +150,131 @@ def assemble(mode, selection, out):
     return index["delivery"]
 
 
+# Only these known relative paths are portable between producers and reviewers.
+# Files outside this set (including logs, scripts and private assets) never travel.
+INPUTS = ("audio/master.wav", "audio/delivery.mp3", "audio/assembly-receipt.json",
+          "subs/episode.srt", "subs/subtitle.json", "subs/spoken.txt", "subs/cues.json",
+          "cover/original.png", "cover/manifest.json")
+
+
+def bundle_paths(base, out, names):
+    delivery = {name: out / "delivery" / name for name in names}
+    recovery = {name: base / name for name in INPUTS}
+    recovery["package/recovery.json"] = out / "recovery.json"
+    recovery.update({"package/delivery/" + name: path for name, path in delivery.items()})
+    return delivery, recovery
+
+
+def validate_members(archive, expected):
+    members = archive.infolist()
+    if len(members) != len(expected) or {m.orig_filename for m in members} != set(expected):
+        raise ValueError("ZIP 成员缺失、重名或超出交付范围")
+    for m in members:
+        if (m.filename != m.orig_filename or m.flag_bits & 1
+                or stat.S_IFMT(m.external_attr >> 16) not in (0, stat.S_IFREG)
+                or m.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)):
+            raise ValueError("不支持的 ZIP 条目")
+    if sum(m.file_size for m in members) > 2 * 1024**3:
+        raise ValueError("ZIP 展开超过 2 GiB，请核实后改用原生附件集")
+
+
+def compare_archive(archive, files):
+    validate_members(archive, files)
+    for name, path in files.items():
+        with archive.open(name) as source, path.open("rb") as expected:
+            while True:
+                data = source.read(1024 * 1024)
+                if data != expected.read(1024 * 1024):
+                    raise ValueError(f"ZIP 成员字节与原件不符 {name}")
+                if not data:
+                    break
+
+
+def portable(selection, pin):
+    spec = read_selection(selection, pin)[1]
+    if (spec["audio"], spec["subtitle"], spec["cover"]) != ("audio", "subs", "cover"):
+        raise ValueError("双包要求选版路径为 audio、subs、cover")
+    return [spec["episode"] + ext for ext in (".mp3", ".srt", ".png")]
+
+
+def check_text(base, out):
+    index = json.loads((out / "recovery.json").read_bytes())
+    for name, key in (("spoken.txt", "spoken_sha256"), ("cues.json", "cues_sha256")):
+        if file_hash(base / "subs" / name) != index[key]:
+            raise ValueError(f"{name} 与已审字幕依据不符")
+
+
+def pack(selection, out, pin):
+    names = portable(selection, pin)
+    assemble("check", selection, out, pin)
+    base = selection.resolve().parent
+    delivery, recovery = bundle_paths(base, out, names)
+    recovery["selection.json"] = selection
+    for name in INPUTS:
+        path = base / name
+        if path.resolve(strict=True) != path or not path.is_file():
+            raise ValueError(f"恢复原件缺失或存在链接 {name}")
+    check_text(base, out)
+    result = {}
+    for label, files in (("delivery.zip", delivery), ("recovery.zip", recovery)):
+        path = out / label
+        with zipfile.ZipFile(path, "x", zipfile.ZIP_DEFLATED) as archive:
+            for name, src in files.items():
+                archive.write(src, name)
+        with zipfile.ZipFile(path) as archive:
+            compare_archive(archive, files)
+        result[label] = file_hash(path)
+    return result
+
+
+def restore(recovery_zip, delivery_zip, dest, pin):
+    # Never extract to supplied member paths. Rebuild the approved tree exclusively.
+    with zipfile.ZipFile(recovery_zip) as archive, zipfile.ZipFile(delivery_zip) as final:
+        entry = archive.getinfo("selection.json")
+        if entry.file_size > 1024 * 1024:
+            raise ValueError("选版文件超过 1 MiB")
+        raw = archive.read(entry)
+        if sha256(raw).hexdigest() != pin:
+            raise ValueError("恢复包与父级选版不符")
+        dest.mkdir()
+        selection = dest / "selection.json"
+        with selection.open("xb") as stream:
+            stream.write(raw)
+        names = portable(selection, pin)
+        out = dest / "package"
+        delivery, recovery = bundle_paths(dest, out, names)
+        validate_members(archive, [*recovery, "selection.json"])
+        validate_members(final, delivery)
+        for folder in ("audio", "subs", "cover", "package", "package/delivery"):
+            (dest / folder).mkdir()
+        for name, path in recovery.items():
+            with archive.open(name) as source, path.open("xb") as target:
+                shutil.copyfileobj(source, target, length=1024 * 1024)
+        compare_archive(final, delivery)
+        result = assemble("check", selection, out, pin)
+        check_text(dest, out)
+        return result
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("build", "check"))
-    parser.add_argument("selection", type=Path)
-    parser.add_argument("out", type=Path)
+    parser.add_argument("mode", choices=("build", "check", "pack", "restore"))
+    parser.add_argument("selection", type=Path, help="选版文件，restore 时为 recovery.zip")
+    parser.add_argument("out", type=Path, help="装配目录，restore 时为全新还原目录")
+    parser.add_argument("--selection-sha256", required=True, type=str.lower,
+                        help="独立取自父级已确定的 selection.json 原字节摘要")
+    parser.add_argument("--delivery-zip", type=Path, help="restore 时指定 delivery.zip")
+    args = parser.parse_args()
+    if (args.mode == "restore") != bool(args.delivery_zip):
+        parser.error("仅 restore 必须提供 --delivery-zip")
     try:
-        print(json.dumps(assemble(**vars(parser.parse_args())), ensure_ascii=False))
-    except (KeyError, TypeError, ValueError, OSError, wave.Error, EOFError, subprocess.CalledProcessError) as exc:
+        if args.mode == "restore":
+            result = restore(args.selection, args.delivery_zip, args.out, args.selection_sha256)
+        elif args.mode == "pack":
+            result = pack(args.selection, args.out, args.selection_sha256)
+        else:
+            result = assemble(args.mode, args.selection, args.out, args.selection_sha256)
+        print(json.dumps(result, ensure_ascii=False))
+    except (KeyError, TypeError, ValueError, OSError, wave.Error, EOFError, zipfile.BadZipFile,
+            subprocess.CalledProcessError) as exc:
         parser.error(str(exc))

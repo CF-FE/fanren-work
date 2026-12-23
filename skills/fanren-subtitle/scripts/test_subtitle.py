@@ -2,6 +2,8 @@ import hashlib
 import json
 from pathlib import Path
 import tempfile
+import subprocess
+import sys
 import unittest
 
 from subtitle import timing, verify
@@ -26,11 +28,13 @@ class Sync(unittest.TestCase):
         self.receipt.write_text(json.dumps(self.info))
         self.cues = self.base / "cues.json"
         self.srt = self.base / "episode.srt"
-        _, self.sheet = timing(self.source.read_bytes(), self.base)
+        self.pins = {"spoken_sha256": hashlib.sha256(self.source.read_bytes()).hexdigest(),
+                     "receipt_sha256": hashlib.sha256(self.receipt.read_bytes()).hexdigest()}
+        _, self.sheet = timing(self.source.read_bytes(), self.base, **self.pins)
 
     def check(self, build=True):
         self.cues.write_text(json.dumps(self.sheet))
-        return verify(self.source, self.base, self.cues, self.srt, build)
+        return verify(self.source, self.base, self.cues, self.srt, build, **self.pins)
 
     def test_phrase_and_shift(self):
         self.sheet["turns"]["T1"] = [[2400, 9600, "走"], [12000, 24000, "吧。"]]
@@ -51,3 +55,30 @@ class Sync(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.check()
             self.assertFalse(self.srt.exists())
+
+    def test_self_consistent_wrong_track_cannot_replace_selected(self):
+        self.mp3.write_bytes(b"replacement")
+        self.info["mp3"]["sha256"] = hashlib.sha256(self.mp3.read_bytes()).hexdigest()
+        self.receipt.write_text(json.dumps(self.info))
+        self.sheet["timeline_sha256"] = hashlib.sha256(self.receipt.read_bytes()).hexdigest()
+        with self.assertRaisesRegex(ValueError, "定版"):
+            self.check()
+        self.assertFalse(self.srt.exists())
+
+    def test_independent_input_and_receipt_cli(self):
+        report = self.base / "subtitle.json"
+        script = Path(__file__).with_name("subtitle.py")
+        def invoke(mode, *extra):
+            return subprocess.run([sys.executable, "-B", script, mode, self.source,
+                self.base, self.cues, *extra], capture_output=True).returncode
+        pins = ["--spoken-sha256", self.pins["spoken_sha256"],
+                "--receipt-sha256", self.pins["receipt_sha256"]]
+        self.assertNotEqual(invoke("draft"), 0)
+        self.assertFalse(self.cues.exists())
+        self.assertEqual(invoke("draft", *pins), 0)
+        args = [self.srt, *pins, "--receipt", report]
+        self.assertEqual(invoke("build", *args), 0)
+        self.assertEqual(invoke("check", *args), 0)
+        report.write_bytes(b"{}")
+        self.assertNotEqual(invoke("check", *args), 0)
+        self.assertEqual(report.read_bytes(), b"{}")

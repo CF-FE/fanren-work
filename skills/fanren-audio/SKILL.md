@@ -2,7 +2,7 @@
 name: fanren-audio
 description: 制作与复核凡人演义说书单集音频，处理冻结口播、角色配音、对白语速、局部质量、择版和母带装配，交付同版 WAV、MP3 与逐轮时间轴。用于实际配音、候选修复或已有音轨核收；不负责改写剧情、封面制图或发布。
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
 ---
 
 # 凡人单集音频
@@ -15,6 +15,8 @@ metadata:
 - 正式角色与模型配置，以及当前可用的声音配方、采用范围和参考音。既定声音与新角色分别处理；韩立、旁白换声不是普通补录。
 - 现有已采用 WAV、原音与修后候选、实际生成/采用回执。优先核原件的版本与 SHA-256，不重复生成。
 - 现行有效的领用、录音、返工及采用权限，真实执行岗、允许资源、独审人与接回人。若无生产权，本 Skill 仍能做获准的输入校验、时间轴准备、已交候选检查。
+
+可先核工具和已有分轨。正式映射前重读原卡选版和适用范围，原字节取同版 turns.json，直接使用原 ID、角色和次序。分轨可异名，不另造话轮。定版帖的独立摘要传给 `--turns-sha256`，不得从待验文件或自制清单反推。版本未定、变更或摘要不符时停相应消费，沿原卡找负责人核版。模拟分轨只按本次明确的测试采用和真实独审引用办理，不能冒充生产冻结。
 
 台本程序导出的 candidate_not_frozen / production_authorized=false 状态保持原字节；只有从原卡另行取得实际定版与独审证据，且证据绑定该确切 SHA-256，才可作为真实冻结输入。不得修改这些候选状态字段伪造冻结。
 
@@ -42,7 +44,7 @@ metadata:
 python3 scripts/audio.py wav approved.wav --rate 24000 --sha256 "$WAV_SHA256"
 python3 scripts/audio.py levels approved.wav --window-ms 200
 python3 scripts/audio.py pace --wav approved.wav --standard standard.json --policy policy.json --units 24
-python3 scripts/audio.py check --script turns.json --manifest audio-manifest.json
+python3 scripts/audio.py check --script turns.json --turns-sha256 "$TURNS_SHA256" --manifest audio-manifest.json
 ```
 
 输入契约与调用示例见 [程序接口](references/interface.md)。程序报告实测有效帧、峰值、RMS、语速、哈希和缺槽；没有审批接口，不会核准候选或调用模型。语速使用实读单位数的条件是确有同版本词句核证；转写 token 数不是实读字符数。音频语义、情绪及自然度由实际听核或有可信等效证据的独立审核判断。
@@ -57,7 +59,7 @@ python3 scripts/audio.py check --script turns.json --manifest audio-manifest.jso
 
 ```bash
 # 示例码率须按本件约定替换，仅需母带时去掉 --mp3-bitrate 192 并跳过 MP3 检查
-python3 scripts/audio.py assemble --script turns.json --manifest audio-manifest.json --output-dir ./candidate-v1 --mp3-bitrate 192
+python3 scripts/audio.py assemble --script turns.json --turns-sha256 "$TURNS_SHA256" --manifest audio-manifest.json --output-dir ./candidate-v1 --mp3-bitrate 192
 python3 scripts/audio.py mp3 ./candidate-v1/delivery.mp3
 ```
 
@@ -70,10 +72,10 @@ python3 scripts/audio.py mp3 ./candidate-v1/delivery.mp3
 独立从原卡取同版冻结稿、已采用清单和各槽 WAV，逐项核真实来源与采用回执。通过交件原帖取得指定 MP3 摘要 MP3_SHA256，不得从待审目录现算或照抄候选回执。对包含 MP3 的整轨执行只读核对。
 
 ```sh
-python3 scripts/audio.py verify --script turns.json --manifest audio-manifest.json --output-dir ./candidate-v1 --mp3-sha256 "$MP3_SHA256"
+python3 scripts/audio.py verify --script turns.json --turns-sha256 "$TURNS_SHA256" --manifest audio-manifest.json --output-dir ./candidate-v1 --mp3-sha256 "$MP3_SHA256"
 ```
 
-先核实际词句、角色、声音身份、表演与相邻接缝，分列实听、转写、技术覆盖及未验影响。按话轮、时间和影响合并退回。质量岗不代写采用账。通过后由负责人核采用索引、指定轨、母带、起点及使用范围，交字幕和装配直接复用，不重复编码。
+先核实际词句、角色、声音身份、表演与相邻接缝，分列实听、转写、技术覆盖及未验影响。按话轮、时间和影响合并退回。质量岗不代写采用账。原岗在同一交件帖具名给出版本、原件、摘要、自检、用途、接收人和未验项。通过后引用原帖，已接收且无变化不重贴；缺件或退修由原岗接回。通过后由负责人核采用索引、指定轨、母带、起点及使用范围，交字幕和装配直接复用，不重复编码。
 
 ## 7. 只恢复真正缺项
 

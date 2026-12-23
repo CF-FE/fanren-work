@@ -315,10 +315,11 @@ def compile_candidate(args):
     out = Path(args.out)
     # New directory only. A failed partial creation remains evidence, never overwritten.
     out.mkdir(parents=True, exist_ok=False)
+    turns_bytes = dump(result)
     annotated = preview(turns)
     review = {"episode_id": meta["episode_id"], "script_version": meta["script_version"],
               "status": "candidate_for_independent_review", "production_authorized": False,
-              "candidate_sha256": digest(dump(result)), "spoken_sha256": digest(plain_bytes),
+              "candidate_sha256": digest(turns_bytes), "spoken_sha256": digest(plain_bytes),
               "turn_count": len(turns), "speakers": sorted({t["character_id"] for t in turns}),
               "source_manifest_attached": manifest is not None,
               "warnings": ([] if manifest else ["no source manifest; source identity/boundaries unverified"]) +
@@ -331,7 +332,7 @@ def compile_candidate(args):
                 "full_spoken_text_and_complete_speaker_attribution", "oral_performance_and_pacing",
                 "independent_review_with_same_version_binding", "owner_freeze_and_production_gate_separate"],
               "review_checks_status": "unreviewed", "estimated_duration": est}
-    artifacts = {"turns.json": dump(result), "spoken.txt": plain_bytes,
+    artifacts = {"turns.json": turns_bytes, "spoken.txt": plain_bytes,
                  "annotated-preview.txt": (annotated+"\n").encode("utf-8"),
                  "offsets.json": dump({"unit":"Unicode codepoint", "interval":"[start,end)",
                                        "separator":"LF between/after rows; excluded from row ranges",
@@ -342,7 +343,8 @@ def compile_candidate(args):
     write_new(out/"manifest.json", dump({"schema": SCHEMA, "files": [
         {"path":name,"bytes":len(data),"sha256":digest(data)} for name,data in sorted(artifacts.items())],
         "status":"candidate_not_frozen","production_authorized":False}))
-    return {"candidate_dir": str(out), "turn_count": len(turns), "spoken_sha256":digest(plain_bytes),
+    return {"candidate_dir": str(out), "turn_count": len(turns),
+            "turns_sha256": review["candidate_sha256"], "spoken_sha256": review["spoken_sha256"],
             "warnings": review["warnings"], "estimate":est,"status":"candidate_not_frozen"}
 
 def verify_candidate(folder):

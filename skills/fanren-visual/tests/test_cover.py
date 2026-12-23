@@ -72,11 +72,82 @@ class CoverTests(unittest.TestCase):
         (self.out/"titled-160.png").write_bytes(b"tampered")
         self.assertIn("mismatch",self.cli("verify","--package",self.out,ok=False)["error"])
 
+    def test_title_priority_and_independent_script(self):
+        self.obj.update(title="灯与桥",couplet=["夜里蓝桥断裂了","小舟举灯提醒人"])
+        self.save()
+        script=self.root/"turns.json"
+        script.write_bytes(self.spec.read_bytes())
+        args=["--spec",self.spec,"--script",script]
+        m=self.cli("render",*args,"--base",self.base,"--out",self.out)
+        metrics=m["layout"]
+        self.assertEqual(metrics["line1"]["font_px"],metrics["line2"]["font_px"])
+        self.assertGreater(metrics["title"]["ink_height_at_160"],metrics["line1"]["ink_height_at_160"])
+        self.assertGreater(metrics["title"]["tracking_px"],0)
+        with Image.open(self.out/"layout-overlay.png") as layer:
+            for region in ((8,17,35,50),(97,45,128,68),(5,302,19,341)):
+                self.assertIsNotNone(layer.getchannel("A").crop(region).getbbox())
+        result=self.cli("verify","--package",self.out,*args)
+        self.assertTrue(result["script_checked"] and result["rerender_checked"])
+        self.assertEqual(result["visual"],"UNREVIEWED")
+        # One substituted Han glyph evades the seven-character count.
+        self.obj["couplet"][0]="夜里蓝桥断裂时"
+        script.write_text(json.dumps(self.obj))
+        self.assertIn("script mismatch",self.cli("verify","--package",self.out,*args,ok=False)["error"])
+
+    def test_small_title_and_overlay_contact_are_review_flags(self):
+        self.obj.update(title="不宜硬塞在单行标题框里的超长模拟标题",
+                        focus_boxes={"lantern":[0.46,0.92,0.55,0.96]})
+        self.save()
+        self.cli("render","--spec",self.spec,"--base",self.base,"--out",self.out)
+        result=self.cli("verify","--package",self.out,"--spec",self.spec)
+        self.assertEqual(result["visual"],"UNREVIEWED")
+        self.assertTrue(any("hierarchy" in r for r in result["review_flags"]))
+        self.assertTrue(any("small lettering" in r for r in result["review_flags"]))
+        self.assertTrue(any("lantern" in r for r in result["review_flags"]))
+
+    def test_render_rejects_rebound_label_and_out_of_bounds(self):
+        m=self.cli("render","--spec",self.spec,"--base",self.base,"--out",self.out)
+        # Keep pixels and all file digests, substitute a different brief and manifest.
+        self.obj["title"]="另一标题"
+        self.save()
+        m["spec"]["title"]=self.obj["title"]
+        path=self.out/"manifest.json"
+        path.write_text(json.dumps(m))
+        self.assertIn("render mismatch",self.cli("verify","--package",self.out,"--spec",self.spec,ok=False)["error"])
+        m["layout"]["title"]["ink_box"][2]=640
+        path.write_text(json.dumps(m))
+        self.assertIn("outside region",self.cli("verify","--package",self.out,ok=False)["error"])
+
+    def test_visual_counterexamples_do_not_auto_pass(self):
+        # A block on the left should hold a yellow lamp. Exercise wrong owner and hidden prop.
+        self.obj.update(title="灯与桥",main_action="左侧蓝方块托黄灯，右侧红方块未持灯")
+        self.save()
+        for name, lamp in [("reference",180),("reversed",460),("hidden",None)]:
+            im=Image.new("RGB",(640,640),(10,29,52))
+            draw=ImageDraw.Draw(im)
+            draw.rectangle((138,322,222,438),fill="#518fce")
+            draw.rectangle((418,322,502,438),fill="#bd5846")
+            if lamp is not None:
+                draw.ellipse((lamp-30,262,lamp+30,322),fill="#ffea7b")
+            im.save(self.base)
+            dest=self.root/name
+            self.cli("render","--spec",self.spec,"--base",self.base,"--out",dest)
+            check=self.cli("verify","--package",dest,"--spec",self.spec)
+            self.assertEqual(check["mechanical"],"PASS")
+            self.assertEqual(check["visual"],"UNREVIEWED")
+            with Image.open(dest/"masked-160.png") as small:
+                for x in (180,460):
+                    self.assertEqual(small.getpixel((x//4,73))[0]>200, x==lamp)
+
     def test_invalid_couplet_and_font(self):
         self.obj["couplet"][0]="六字不够七"
         self.save()
         self.assertIn("seven",self.cli("preflight","--spec",self.spec,ok=False)["error"])
         self.obj["couplet"][0]="山门灯火照归人"
+        self.obj["title"]="坏字形"+chr(0x10348)
+        self.save()
+        self.assertIn("missing glyph",self.cli("preflight","--spec",self.spec,ok=False)["error"])
+        self.obj["title"]="示例"
         self.obj["font"]["sha256"]="0"*64
         self.save()
         self.assertIn("mismatch",self.cli("preflight","--spec",self.spec,ok=False)["error"])

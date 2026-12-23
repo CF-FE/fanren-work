@@ -6,11 +6,13 @@ Python 3.10+ 标准库。可选 MP3 生成和核验需要当前环境 FFmpeg + F
 python3 scripts/audio.py --help
 python3 scripts/audio.py wav ./take.wav --rate 24000 --sha256 "$WAV_SHA256"
 python3 scripts/audio.py levels ./take.wav --window-ms 200 --sha256 "$WAV_SHA256" > levels.json
-python3 scripts/audio.py check --script ./frozen.json --manifest ./audio-manifest.json > check.json
-python3 scripts/audio.py assemble --script ./frozen.json --manifest ./audio-manifest.json --output-dir ./assembly-v1
-python3 scripts/audio.py assemble --script ./frozen.json --manifest ./audio-manifest.json --output-dir ./assembly-v2 --mp3-bitrate 192
+python3 scripts/audio.py check --script ./turns.json --turns-sha256 "$TURNS_SHA256" --manifest ./audio-manifest.json > check.json
+python3 scripts/audio.py assemble --script ./turns.json --turns-sha256 "$TURNS_SHA256" --manifest ./audio-manifest.json --output-dir ./assembly-v1
+python3 scripts/audio.py assemble --script ./turns.json --turns-sha256 "$TURNS_SHA256" --manifest ./audio-manifest.json --output-dir ./assembly-v2 --mp3-bitrate 192
 python3 scripts/audio.py mp3 ./assembly-v2/delivery.mp3 --sha256 "$MP3_SHA256"
 ```
+
+`TURNS_SHA256` 来自原卡已选话轮文件的独立 SHA-256，取其原字节，不按文件名推断。0.2.1 的 assemble 和 verify 必传 `--turns-sha256`，缺失返回参数错误 2。check 可不带以诊断结构，不能据此认定已选版。工具只在指定新目录独占写入，Windows 继承获准父目录权限，不创建额外临时树，不自动删除。失败保留半成品，回执最后写入。缺失、截断或摘要不符均不能交付。
 
 MP3 192 kb/s 仅调用示例，不是项目固定码率。指定 tighter --max-seconds 可小于 1200，不允许大于 1200。已有目录无论成功或不完整都不重写，先对账。输出路径的父目录要真实存在；写新目录时中途故障保留不完整目录，只有完整 receipt 才确认结束。程序仅本地组装，因此执行前另核当前业务许可，尤其是配音及声线相关。每个槽只取声明的采用 WAV，原音签证和保留另沿原索引。
 
@@ -110,7 +112,7 @@ levels 输出 RMS/峰值/rail_samples 的固定实帧窗，零音 RMS 为 null�
 ## 质量岗只读复核
 
 ```sh
-python3 scripts/audio.py verify --script ./frozen.json --manifest ./audio-manifest.json --output-dir ./assembly-v2 --mp3-sha256 "$MP3_SHA256"
+python3 scripts/audio.py verify --script ./turns.json --turns-sha256 "$TURNS_SHA256" --manifest ./audio-manifest.json --output-dir ./assembly-v2 --mp3-sha256 "$MP3_SHA256"
 ```
 
 独立核实原件和外部交付摘要，使用与制作相同的时长上限。重算清单与每轮时轴，逐字节核母带和插入静音、逐轮草稿、实际 MP3 摘要、格式和完整解码帧数。verified_files 只说明这些项目吻合，不证明外部采用有效、编码后可懂度或实听合格。播放端的实际偏移仍单独核验。

@@ -49,6 +49,9 @@ class TestCandidate(unittest.TestCase):
     def test_valid_candidate_and_exact_projection(self):
         r=self.compile("v1");self.assertEqual(r.returncode,0,r.stderr)
         c=self.root/"v1"
+        receipt=json.loads(r.stdout)
+        self.assertEqual(receipt["turns_sha256"],m.filehash(c/"turns.json"))
+        self.assertEqual(receipt["spoken_sha256"],m.filehash(c/"spoken.txt"))
         data=json.loads((c/"turns.json").read_text())
         self.assertFalse(data["production_authorized"])
         self.assertEqual(data["turns"][3]["dialogue_turn_id"],"D01")
