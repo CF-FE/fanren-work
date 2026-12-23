@@ -2,22 +2,22 @@
 name: fanren-subtitle
 description: 凡人项目单集中文 SRT 制作、换轨复核和独立验收。按冻结纯口播、指定音轨与采样位置核正文及同步。
 metadata:
-  version: "0.2.1"
+  version: "0.2.2"
 ---
 
 # 凡人字幕
 
-本包独立运行，仅需 Python 3.10+ 标准库。原卡提供冻结纯口播 spoken.txt、同目录下的指定 delivery.mp3 与 assembly-receipt.json、版本摘要及重点接缝。先核集号、允许区间、播放起点、容差与接收人。未交轨时可整理句段，不能用字数推正式时码。
+脚本仅需 Python 3.10+ 标准库。另核原卡指定的播放与听辨能力。先核集号、用途、接收人、区间、重点接缝与容差。未交轨时可整理句段，不能用字数推正式时码。
 
 ## 从采样表制作
 
-**前置解除只允许准备。** 先核原卡已选音轨、适用修订、用途与接收人。正式对时前重读采用依据，换版、缺件或仅有候选时停相关动作。制作岗与独审岗分别取得定版输入，TEXT_PIN 为已选 spoken.txt 原始字节 SHA-256，AUDIO_PIN 为父级已选 assembly-receipt.json 原始字节 SHA-256；另核原卡 MP3 摘要和回执绑定。不得用候选现算值替代独立依据，不改原件换行。若原卡明示预选条件，核实已满足并引用该依据。
+正式对时前重读选版，制作与独验各自从原卡取同版原件。TEXT_PIN 是纯口播 `spoken.txt` 原字节的 SHA-256，AUDIO_PIN 是 `audio/assembly-receipt.json` 的 SHA-256。另核 `audio/delivery.mp3` 原卡摘要与回执绑定。不得从候选反推或更改换行。预选须核实满足原约，缺件、版本冲突或换版先停相关消费。
 
 以受派单集目录为当前目录，S 指向本包 scripts。示例采用整轨零起点，每话轮一行纯口播，交件目录 subs 预先备好。
 
 ```sh
 python3 "$S/subtitle.py" draft spoken.txt audio subs/cues.json --spoken-sha256 "$TEXT_PIN" --receipt-sha256 "$AUDIO_PIN"
-# 对照指定 MP3 逐句实听，修订 cues.json 后再生成
+# 对照指定 MP3 逐句实听（明确仅测试音时核指定时间窗），修订 cues.json 后再生成
 python3 "$S/subtitle.py" build spoken.txt audio subs/cues.json subs/episode.srt --spoken-sha256 "$TEXT_PIN" --receipt-sha256 "$AUDIO_PIN" --receipt subs/subtitle.json
 python3 "$S/subtitle.py" check spoken.txt audio subs/cues.json subs/episode.srt --spoken-sha256 "$TEXT_PIN" --receipt-sha256 "$AUDIO_PIN" --receipt subs/subtitle.json
 ```
@@ -43,6 +43,8 @@ python3 scripts/check_srt.py excerpt.txt excerpt.srt 7000 --start-ms 5000
 
 ## 质量岗独验
 
-独验岗从原卡另取定版输入与摘要，独立核原件，运行 check 并传入 --receipt 对实际字幕回执逐项重算，逐项比对原卡交件摘要。检查实际字幕文件与候选摘要，独立核逐句覆盖、采样时轴与原卡容差，定位重点接话、首尾和换轨区间。自动检查无法判断台词是否与声音同步。即使总长不变，也要按实际起音位置检查每句，词界不可靠时以完整短语组和采样位置举证。ASR 只提示疑点，听审分列版本、人员、已听区间和未验影响。
+未参与制改的独审岗对实际交件运行 `check` 并传 `--receipt`，核重算结果与原帖三件摘要。核正文覆盖、容差和实际起音，重点看首尾、接话及换轨区间。词界不可靠时以完整短语组和采样位置举证。仅回执已变也须检查引用关系并重建受影响的分句表与字幕回执，不只改摘要。
 
-必验缺口合并退原岗；若仅余契约允许后补的听感，注明跟进人和影响，交负责人限定采用。影响剪点或必须先听时，暂停对应装配。上传不明先核同版附件。
+有声样片与正式对白实听指定 MP3，对照每句和字幕，记录版本、人员、序号、已听时段和未验影响。ASR 只提示疑点，自动检查不能证明实际同步。仅当原卡明确为测试音时，核频率变化与间隔对应的时间窗和文本，实听对白标未验。
+
+可修缺陷与可补证据一次退原岗，复核差额。缺少听辨能力交组长补位。若仅余契约允许后补的听感，注明跟进人和影响，交负责人限定采用。影响剪点或必须先听时，暂停对应装配。上传不明先核同版附件。
