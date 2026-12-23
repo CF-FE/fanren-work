@@ -1,6 +1,8 @@
 import hashlib
 import json
 from pathlib import Path
+import os
+import secrets
 import tempfile
 import subprocess
 import sys
@@ -11,9 +13,14 @@ from subtitle import timing, verify
 
 class Sync(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.base = Path(temp.name)
+        if os.environ.get("MULTICA_TASK_ID") and os.name == "nt":
+            # Sandboxed Windows runners cannot use or recursively clean private 0700 tempdirs.
+            self.base = Path.cwd() / ("fixture-" + secrets.token_hex(6))
+            self.base.mkdir()
+        else:
+            temp = tempfile.TemporaryDirectory()
+            self.addCleanup(temp.cleanup)
+            self.base = Path(temp.name)
         self.source = self.base / "spoken.txt"
         self.source.write_bytes("走吧。\n".encode())
         self.mp3 = self.base / "delivery.mp3"

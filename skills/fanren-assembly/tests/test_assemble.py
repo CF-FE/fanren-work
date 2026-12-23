@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import os
+import secrets
 import tempfile
 import unittest
 import wave
@@ -21,9 +23,14 @@ def sha(path):
 
 class AssemblyTest(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        root = Path(temp.name)
+        if os.environ.get("MULTICA_TASK_ID") and os.name == "nt":
+            # Sandboxed Windows runners cannot use or recursively clean private 0700 tempdirs.
+            root = Path.cwd() / ("fixture-" + secrets.token_hex(6))
+            root.mkdir()
+        else:
+            temp = tempfile.TemporaryDirectory()
+            self.addCleanup(temp.cleanup)
+            root = Path(temp.name)
         audio, cover, subs = [root / n for n in ("audio", "cover", "subs")]
         for folder in (audio, cover, subs):
             folder.mkdir()
@@ -61,9 +68,9 @@ class AssemblyTest(unittest.TestCase):
     def invoke(self, mode="build", ok=True, pin=None):
         args = [self.spec, self.out] if mode != "restore" else [
             self.out / "recovery.zip", self.restore_dir, "--delivery-zip", self.out / "delivery.zip"]
-        result = subprocess.run([sys.executable, "-B", PROGRAM, mode, *args,
+        result = subprocess.run([sys.executable, "-X", "utf8", "-B", PROGRAM, mode, *args,
                                  "--selection-sha256", pin or self.pin],
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(result.returncode == 0, ok, result.stderr)
 
     def test_untrue_bitrate_even_after_rebinding_receipts(self):

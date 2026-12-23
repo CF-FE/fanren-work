@@ -7,6 +7,8 @@ import subprocess
 import sys
 import shutil
 import struct
+import os
+import secrets
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -27,9 +29,14 @@ def wav(path, values, rate=24000, channels=1):
 
 class AudioTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.base = Path(self.tmp.name)
+        if os.environ.get("MULTICA_TASK_ID") and os.name == "nt":
+            # Sandboxed Windows runners cannot use or recursively clean private 0700 tempdirs.
+            self.base = Path.cwd() / ("fixture-" + secrets.token_hex(6))
+            self.base.mkdir()
+        else:
+            self.tmp = tempfile.TemporaryDirectory()
+            self.addCleanup(self.tmp.cleanup)
+            self.base = Path(self.tmp.name)
         self.sp = self.base/"script.json"
         self.mp = self.base/"manifest.json"
         self.s = {"episode_id":"TEST-01","script_version":"v1",
@@ -217,9 +224,9 @@ class AudioTests(unittest.TestCase):
         self.assertEqual(r["master"]["pcm_sha256"],hashlib.sha256(expected).hexdigest())
         self.assertEqual(r["rows"][1]["start_frame"],26400)
         self.assertEqual(r["subtitle_draft"]["cue_count"],2)
-        self.assertIn("00:00:01,100 --> 00:00:01,600",(dest/"turn-timeline.draft.srt").read_text())
+        self.assertIn("00:00:01,100 --> 00:00:01,600",(dest/"turn-timeline.draft.srt").read_text(encoding="utf-8"))
         self.assertEqual(self.sp.read_bytes(),old_script)
-        self.assertFalse(json.loads((dest/"assembly-receipt.json").read_text())["production_authorized"])
+        self.assertFalse(json.loads((dest/"assembly-receipt.json").read_text(encoding="utf-8"))["production_authorized"])
         with self.assertRaisesRegex(ValueError,"already exists"):
             a.assemble(self.sp,self.mp,dest, turns_sha256=self.pin)
         self.assertEqual(a.sha256(dest/"master.wav"),r["master"]["sha256"])
