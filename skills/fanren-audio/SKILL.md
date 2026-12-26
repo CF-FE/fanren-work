@@ -2,7 +2,7 @@
 name: fanren-audio
 description: 制作与复核凡人演义说书单集音频，处理冻结口播、角色配音、对白语速、局部质量、择版和母带装配，交付同版 WAV、MP3 与逐轮时间轴。用于实际配音、候选修复或已有音轨核收；不负责改写剧情、封面制图或发布。
 metadata:
-  version: "0.3.0"
+  version: "0.3.1"
 ---
 
 # 凡人单集音频
@@ -83,6 +83,6 @@ python3 scripts/audio.py verify --script turns.json --turns-sha256 "$TURNS_SHA25
 
 [生产依据与实读来源](references/production.md) · [本地程序、交接格式与证据边界](references/interface.md) · [运行自检](tests/test_audio.py)
 
-## 8. 统一岗位入口 0.3.0
+## 8. 统一岗位入口 0.3.1
 
-先看[安装、受管边界和恢复](references/interface.md#岗位操作)。使用取包器返回的 Python 3.11，以 `-B -I scripts/audio.py` 运行。先 recover 核料，再分 first、batch、revise 请求独立受管作业。此候选两类客户端均未绑定，生成命令拒绝执行。已有采用件用 replace 逐槽另存清单，check 检查，assemble 输出全新目录，handoff 核对指定轨并交回。QA 专件与正片隔离，严禁拿生成命令试通道。
+先看[安装、受管边界和恢复](references/interface.md#岗位操作)。使用取包器返回的 Python 3.11，以 `-B -I scripts/audio.py` 运行。先 recover 核料，再分 first、batch、revise 请求独立受管作业。本版 QA 客户端已接入但宿主未绑定，正片客户端仍为空，生成命令拒绝执行。已有采用件用 replace 逐槽另存清单，check 检查，assemble 输出全新目录，handoff 核对指定轨并交回。QA 专件与正片隔离，严禁拿生成命令试通道。

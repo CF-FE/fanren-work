@@ -314,7 +314,7 @@ class AudioTests(unittest.TestCase):
         from types import SimpleNamespace
         args = SimpleNamespace(turn=["QA101"], operation="synthetic", action="first", acceptance=True)
         report = dict(plan=[dict(turn_id="QA101")], missing=["QA101"])
-        with patch.object(a, "MANAGED_CLIENT", (str(MODULE), "0"*64)), patch.object(a.subprocess, "run") as run:
+        with patch.object(a, "QA_CLIENT", None), patch.object(a, "MANAGED_CLIENT", (str(MODULE), "0"*64)), patch.object(a.subprocess, "run") as run:
             with self.assertRaises(PermissionError):
                 a.managed(args, report, {"QA101": {}})
             args.acceptance = False

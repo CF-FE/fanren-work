@@ -129,7 +129,7 @@ python3 -B -m unittest discover -s tests -v
 
 ### 禁用安装与回退
 
-- 本包五件为 SKILL.md、references/{interface,production}.md、scripts/audio.py、tests/test_audio.py。Win 维护人核受管 Git 同提交可取，独审后在 fanren-repo 取包器同时固定 REV、fanren-audio 的 PINS 并复核其余包。缓存按新 REV 隔离，不覆盖旧树。目标岗本人在独立 Run 使用 read_fanren_skill，唯一参数 skill=fanren-audio。核返回 commit、逐件 sha256、directory 与 python_executable；不接受转发目录、附件或自行安装。旧 pin 拒绝新版是预期行为。
+- 本包八件为 SKILL.md、references/{interface,production}.md、scripts/{audio,qa_client,stage_qa}.py、tests/{test_audio,test_qa_client}.py。Win 维护人核受管 Git 同提交可取，独审后在 fanren-repo 取包器同时固定 REV、fanren-audio 的 PINS 并复核其余包。缓存按新 REV 隔离，不覆盖旧树。目标岗本人在独立 Run 使用 read_fanren_skill，唯一参数 skill=fanren-audio。核返回 commit、逐件 sha256、directory 与 python_executable；不接受转发目录、附件或自行安装。旧 pin 拒绝新版是预期行为。
 - Python 3.11 标准库，Win 核 3.11.15 隔离环境。编码与复验需受控 PATH 的 ffmpeg、ffprobe 8.1.2，核 docs/locks/ffmpeg-8.1.2-sources.json。生成宿主另核 docs/locks/qwen-tts-int4-win64-py311-cu128.lock.txt、CUDA 设备/显存、包导入及权重实际加载；项目保管方按独立清单核模型、合同和许可。Skill 不读权重、密钥或原账。岗只读冻结件与程序，只写自己的新候选与交件目录。先用 --help 和独立临时目录 tests/test_audio.py 验安装。
 - 回退先由维护端停新，监督端核原操作号、Job 终态、余进程、扣用和产物，未知继续封停。保留运行目录及全部回执。恢复取包器此前 REV fe2da1de9a5ab4b22db0bfa9ddd0cedd8d154eea 和音频 pin 9c41410f25db9bc52d4a5ff1d937a7d4ed99542aeb82ac2cbb71592ba1b2261e，另起空目录读回五件及 0.2.4。回退不恢复旧授权。
 
@@ -144,6 +144,24 @@ python3 -B -m unittest discover -s tests -v
 
 ### 受管边界
 
-两个客户端在本版均为空。须另由独立发行方绑定只读绝对 EXE 与 SHA-256 并重新定版独审。操作人无配置入口。客户端协议为 stdin 单份 UTF-8 fanren.audio-request/v1 JSON（见 managed），stdout 返回 request 原样、state=returned、pending=false、receipt_ref。受管端按原号独立解析冻结件与合同，核当前本人、限次、原件、期限、停令及同 Job 监督，串行复核与消费，持久防重。Guard 维护方签发，监督人独立停新核退。客户端断联或超时须宿主独立收回 Job，现场未证不得启用。异常 STOP UNKNOWN 只按原号交维护人，禁止重试或重置。415 的 first_cast.independent_take 仅原单槽且有独立 Owner，不实现此通用协议，禁止借用。
+正片客户端为空。QA 由同解释器隔离启动固定摘要的 qa_client.py，替代单独 EXE，宿主绑定为空。须由独立发行方另定版独审。操作人无配置入口。客户端协议为 stdin 单份 UTF-8 fanren.audio-request/v1 JSON（见 managed），stdout 返回 request 原样、state=returned、pending=false、receipt_ref。受管端按原号独立解析冻结件与合同，核当前本人、限次、原件、期限、停令及同 Job 监督，串行复核与消费，持久防重。Guard 维护方签发，监督人独立停新核退。客户端断联或超时须宿主独立收回 Job，现场未证不得启用。异常 STOP UNKNOWN 只按原号交维护人，禁止重试或重置。415 的 first_cast.independent_take 仅原单槽且有独立 Owner，不实现此通用协议，禁止借用。
 
-QA-AUDIO-01 v1 在 M 另加 --acceptance 原验收清单，scope=qa-only，保留原稿 production_authorized=false。QA101 Vivian 对应 first、QA102 Ryan 对应 batch，仅 QA102 可 revise v2，按原验收清单延长指定停连。QA_CLIENT 独立核中文 CustomVoice 版本、两预置许可、本人及每项唯一原号，各最多一次合计三次，零增费，截止北京时间 2027-01-02 22:10 或现权更早截止。只限内部，禁克隆、入库、发布。业务同意与清单不授执行权。三份原音与两版采用清单均保留，分别核听。QA 不得转往正片或 415。
+QA-AUDIO-01 v1 在 M 另加 --acceptance 原验收清单，scope=qa-only，保留原稿 production_authorized=false。QA101 Vivian 对应 first、QA102 Ryan 对应 batch，仅 QA102 可 revise v2，按原验收清单延长指定停连。QA 受管宿主须独立核中文 CustomVoice 版本、两预置许可、本人及每项唯一原号，各最多一次合计三次，零增费，截止北京时间 2027-01-02 22:10 或现权更早截止。只限内部，禁克隆、入库、发布。业务同意与清单不授执行权。三份原音与两版采用清单均保留，分别核听。QA 不得转往正片或 415。
+
+### 0.3.1 禁用构建与安装复核
+
+无需编译或下载。先核整包独立摘要与八件原字节。受管 Python 3.11 运行
+`-B -I -S scripts/stage_qa.py 新空目录 audio.py摘要 qa_client.py摘要`。
+只建新目录，复制两件并回读，不配置服务或建账。使用只读 ACL，禁目录重定向。按取包器定版时保留整个 Skill。安装核实 RELEASE 为空、系统环境变量不能选端点，QA 请求返回 disabled。回退至 0.3.0 禁用版 7d5f6673，聚合 15355c9bbbea04d6ec6157cb53ab99f35c278f5ebc0fed97f3203a83f393e9eb；更早基线见上。先停新、核退、保留原账和在途，切回旧只读树并复核摘要，不删目录。
+
+禁网私有临时根用 `-B -I -m unittest discover -s tests`。正例须在截止前至少 300 秒执行。测试只在临时副本替换 RELEASE 并重算测试 pin，独立合成桥不提供真实身份、权限、音频或账证。生产不得使用该副本。
+
+### 416 专用桥交接
+
+发行方另核固定三元组 RELEASE（只读 Python 桥绝对路径、SHA256、唯一已有 SQLite 文件绝对路径）及 Skill 内客户端 pin。不可由岗位提供。该库必须跨 Run 保留在受控宿主，客户端需受保护运行，岗位不可直接修改。表结构为
+`attempts(slot INTEGER PRIMARY KEY, operation TEXT UNIQUE NOT NULL, binding TEXT NOT NULL, wav TEXT, receipt TEXT)`。
+不自动建表。客户端顺序限定 first → batch → revise，第一次预检前即提交 pending。任何不明保留原行，不发下一项；本地文件不能替代服务端原子限次。由宿主覆盖客户端被杀、超时、最后回包丢失与跨端撤权，未核禁止启用。
+
+受管桥以同一隔离解释器接收 JSON {mode,binding} 并回显 binding。字段见 qa_client.py。preflight 从真实 416 Run 取原号、同 Job、监督、许可、版本和 subject，按 6b799ac 的 managed_voice.Job.subject/preflight 及 guard_writer.operation 独立重算，另核 parent 所需 claim，不移用其他业务。dispatch 只按核定参数一次调用，消费前再验权限、同 Job 与停令，按 Job.exchange 及 worker 的 report 核 writer_returned，监督端确认零余进程、一次使用及 WAV 摘要。宿主须保管每次输入、终态与原始回执。当前没有可直接调用的现场桥，协议适配不得作为现场通过。
+
+维护人以原始 stdin 请求原样交 `qa_client.py --receipt`，仅按已落盘的原号、Job、Run 查询 receipt，核实同一终态；返回 evidence_only，不解封、不改账。未完成预检无 Job、缺证或未用状态继续封停，交原监督人沿原号核退。无权不得代查。岗位 recover 只核材料。

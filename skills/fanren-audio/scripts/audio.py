@@ -527,7 +527,8 @@ def verify(script_path, manifest_path, output_dir, mp3_sha256, max_seconds=MAX_S
 # Installed by the reviewed host release only. No user-selected executable,
 # environment fallback or authorization in a material manifest.
 MANAGED_CLIENT = None
-QA_CLIENT = None
+QA_CLIENT = (str(Path(__file__).resolve().with_name("qa_client.py")),
+             "f53d3007825b2ec39886db854b162b8e803bdcbc92800ad01e58bf55d19e9fe9")
 QA_SCRIPT = "8c0244c3da505f00e9a6b396c837a014d106d9992dc85ca237f4832331e88fb1"
 QA_PLAN = "da68406ee4eba8613b5042553ea19eab9db81604040a7ba1d8cc8537ae848e8c"
 
@@ -600,7 +601,7 @@ def managed(args, report, slots):
     if not Path(exe).is_absolute():
         raise PermissionError("Win managed host required")
     check_hash(exe, pin)
-    if os.name != "nt":
+    if not args.acceptance and os.name != "nt":
         raise PermissionError("Win managed host required")
     request = dict(acceptance_sha256=QA_PLAN if args.acceptance else None,
                    schema="fanren.audio-request/v1", action=args.action, operation=op,
@@ -609,14 +610,23 @@ def managed(args, report, slots):
     # Remote admission owns the durable once-only lock, live authority,
     # same-Job supervision and stop/reconciliation on disconnect.
     try:
-        raw = subprocess.run([exe], input=json.dumps(request).encode(), stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL, check=True, timeout=1800).stdout
-        reply = json.loads(raw)
+        command = [sys.executable, "-B", "-I", "-S", exe] if args.acceptance else [exe]
+        raw = subprocess.run(command, input=json.dumps(request).encode(), stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, check=False, timeout=1800)
+        if raw.returncode and args.acceptance and json.loads(raw.stdout).get("state") == "disabled":
+            raise PermissionError("disabled")
+        if raw.returncode:
+            fail("unsettled")
+        reply = json.loads(raw.stdout)
         if (not isinstance(reply, dict) or reply.get("request") != request or
                 reply.get("state") != "returned" or reply.get("pending") is not False):
             fail("unsettled")
         receipt = require_text(reply["receipt_ref"], "original receipt")
-    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, KeyboardInterrupt):
+    except PermissionError as exc:
+        if str(exc) == "disabled":
+            raise PermissionError("disabled: no QA release; no dispatch")
+        fail("STOP UNKNOWN: reconcile original operation " + op)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError, KeyboardInterrupt):
         fail("STOP UNKNOWN: reconcile original operation " + op + "; do not retry")
     return dict(result="receipt_only", operation=op, receipt_ref=receipt, production_authorized=False)
 
