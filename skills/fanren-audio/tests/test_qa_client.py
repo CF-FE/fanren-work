@@ -56,37 +56,108 @@ class Integration(unittest.TestCase):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
         self.root = Path(t.name).resolve()
-        target = self.root/"disabled"
+        target = self.root/"program"
         self.stage = PYTHON+[ROOT/"stage_qa.py", target, sha(ROOT/"audio.py"), sha(ROOT/"qa_client.py")]
         subprocess.check_output(self.stage)
         self.skill = load(target/"audio.py")
         self.client = target/"qa_client.py"
-        self.qa = load(self.client)
-        self.db = self.root/"state"
-        with sqlite3.connect(self.db) as db:
-            db.execute("CREATE TABLE attempts(slot INTEGER PRIMARY KEY, operation TEXT UNIQUE NOT NULL, binding TEXT NOT NULL, wav TEXT, receipt TEXT)")
         self.flag = self.root/"flag"
         self.flag.write_text("ok")
+        self.acceptance = self.root/"plan"
+        self.acceptance.write_bytes(b"fixture plan")
+        self.a = self.provision("A")
+        self.other = self.provision("B")
+        self.select(self.a,0)
+
+    def provision(self, label):
+        scope = {k:str(uuid.uuid4()) for k in ("workspace","project","issue","agent","reviewer")}
+        scope.update(engine="CustomVoice",cost=0,local_only=True,max_total=3)
+        items = []
+        for n in range(3):
+            i = min(n,1)
+            items.append(dict(turn_id=label+str(i),character_id="C"+str(i),
+                voice_version="fixture"+str(i),text_sha256=str(i)*64,seed=i,
+                variant="v2" if n==2 else "v1", prior=1 if n==2 else None,
+                command=("first","batch","revise")[n],direction="fixture",
+                action="recording.rework" if n==2 else "recording.produce"))
+        profile = dict(scope=scope,lead=str(uuid.uuid4()),items=items,deadline=2100000000,
+                       plan=sha(self.acceptance),script=hashlib.sha256(label.encode()).hexdigest())
+        home = self.root/"tasks"/scope["issue"]
+        (home/"work").mkdir(parents=True)
+        (home/"contract.json").write_text(json.dumps(profile))
+        db = home/"work/gate.sqlite3"
+        with sqlite3.connect(db) as con:
+            con.execute("CREATE TABLE gate(issue TEXT)")
+            con.execute("INSERT INTO gate VALUES(?)",(scope["issue"],))
+            con.execute("CREATE TABLE attempts(slot INTEGER PRIMARY KEY, operation TEXT UNIQUE NOT NULL, binding TEXT NOT NULL, wav TEXT, receipt TEXT)")
+        anchor = dict(issue=scope["issue"],root=str(home),inode=db.stat().st_ino,contract=sha(home/"contract.json"))
+        (home/"anchor").write_text(json.dumps(anchor))
+        return home
+
+    def select(self,home,n,op=None):
+        self.db = home/"work/gate.sqlite3"
+        self.active = dict(issue=home.name,contract=sha(home/"contract.json"),slot=n,
+                           operation=op or str(uuid.uuid4()))
+        (self.root/"active.json").write_text(json.dumps(self.active))
 
     def bind_fixture(self):
-        host = self.root/"host.py"
-        host.write_text(HOST)
-        release = (str(host), sha(host), str(self.db))
-        source = self.client.read_text().replace("RELEASE = None", "RELEASE = "+repr(release))
-        self.client = self.root/"fixture.py"
-        self.client.write_text(source)
-        self.skill.QA_CLIENT = (str(self.client), sha(self.client))
+        # One private test release. Only the external bridge is synthetic.
+        host = self.client.parent/"host.py"
+        host.write_text(HOST.replace("Path(__file__).parent","Path(__file__).parent.parent"))
+        release = (str(host),sha(host))
+        self.client.write_text(self.client.read_text().replace("RELEASE = None","RELEASE = "+repr(release)))
+        self.skill.CLIENT = (str(self.client), sha(self.client))
 
-    def send(self, n, prior="c"*64):
-        i = min(n, 1)
-        turn = ("QA101", "QA102")[i]
-        args = SimpleNamespace(turn=[turn], action=self.qa.ACTIONS[n], acceptance=True,
-                               operation=str(uuid.uuid4()), turns_sha256=self.qa.SCRIPT,
-                               manifest_sha256="a"*64)
-        row = dict(turn_id=turn, character_id=("QA-A","QA-B")[i], text_sha256=self.qa.TEXT[i],
-                   voice_version=("Vivian","Ryan")[i], contract_sha256="b"*64)
+    def send(self,n,prior="c"*64,home=None,wrong=False):
+        profile = json.loads(((home or self.a)/"contract.json").read_text())
+        item = profile["items"][n]
+        turn = item["turn_id"]
+        args = SimpleNamespace(turn=[turn],operation=self.active["operation"],action=item["command"],
+                  acceptance=self.acceptance,turns_sha256="e"*64 if wrong else profile["script"],
+                  manifest_sha256="a"*64)
+        row = {k:item[k] for k in ("turn_id","character_id","text_sha256","voice_version")}
+        row["contract_sha256"]="b"*64
         return self.skill.managed(args, dict(plan=[row], missing=[] if n==2 else [turn]),
-                                  {turn: dict(sha256=prior) if n==2 else {}})
+                                  {turn:dict(sha256=prior) if n==2 else {}})
+
+    def test_switch(self):
+        self.bind_fixture()
+        def pins():
+            return {p.name:sha(p) for p in self.client.parent.iterdir()}
+        before = pins()
+        op = self.active["operation"]
+        self.assertEqual(self.send(0)["receipt_ref"],"fixture")
+        self.select(self.a,1,op)
+        with self.assertRaises(ValueError):
+            self.send(1)
+        (self.a/"work/STOP").touch()
+        self.select(self.a,1)
+        with self.assertRaises(ValueError):
+            self.send(1)
+        self.select(self.other,0)
+        for wrong in (False,True):
+            with self.assertRaises(ValueError):
+                self.send(0,home=self.other if wrong else self.a,wrong=wrong)
+        self.assertEqual(self.send(0,home=self.other)["receipt_ref"],"fixture")
+        self.assertEqual(len(self.calls()),4)
+        self.assertEqual(before,pins())
+        self.select(self.a,0,op)
+        result=self.skill.invoke_client(dict(operation=op),True)
+        self.assertFalse(result["retry_permitted"])
+        self.assertEqual(self.calls()[-1],"receipt recording.produce")
+
+    def test_expired(self):
+        self.bind_fixture()
+        contract=self.a/"contract.json"
+        doc=json.loads(contract.read_text())
+        doc["deadline"]=1
+        contract.write_text(json.dumps(doc))
+        self.select(self.a,0)
+        anchor=self.a/"anchor"
+        anchor.write_text(json.dumps(dict(json.loads(anchor.read_text()),contract=sha(contract))))
+        with self.assertRaises(ValueError):
+            self.send(0)
+        self.assertFalse((self.root/"calls").exists())
 
     def calls(self):
         return (self.root/"calls").read_text().splitlines()
@@ -101,8 +172,10 @@ class Integration(unittest.TestCase):
     def test_limit_and_prior(self):
         self.bind_fixture()
         for n in (0, 1):
+            self.select(self.a,n)
             self.assertEqual(self.send(n)["receipt_ref"], "fixture")
         with self.assertRaises(ValueError):
+            self.select(self.a,2)
             self.send(2, "e"*64)
         self.send(2)
         for n in range(3):
@@ -120,6 +193,7 @@ class Integration(unittest.TestCase):
     def test_denied(self):
         self.bind_fixture()
         self.send(0)
+        self.select(self.a,1)
         self.flag.write_text("denied")
         with self.assertRaises(ValueError):
             self.send(1)
@@ -143,7 +217,7 @@ class Integration(unittest.TestCase):
         with sqlite3.connect(self.db) as db:
             binding = json.loads(db.execute("SELECT binding FROM attempts").fetchone()[0])
         cmd = PYTHON+[self.client,"--receipt"]
-        out = json.loads(subprocess.check_output(cmd, input=json.dumps(binding["request"]).encode()))
+        out = json.loads(subprocess.check_output(cmd, input=json.dumps(dict(operation=binding["request"]["operation"])).encode()))
         self.assertFalse(out["retry_permitted"])
         self.assertEqual(out["operation"], binding["request"]["operation"])
         for n in (0,1):

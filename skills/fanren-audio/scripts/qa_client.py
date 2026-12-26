@@ -1,31 +1,21 @@
-"""CLOU-416 only. One JSON request per process. No user-selected endpoint."""
+"""Managed audio client. One protected selection per process."""
 import hashlib
 import json
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 import sys
 import time
 import uuid
-from datetime import datetime
 
-# Independent release pins (absolute Python bridge, SHA256, existing journal).
+# Release-only pair: fixed absolute bridge and digest. No CLI or env override.
 RELEASE = None
-DEADLINE = datetime.fromisoformat("2027-01-02T22:10:00+08:00").timestamp()
-SCOPE = dict(workspace="e25be43b-82b6-419d-9085-bb5c5700b1af",
-             project="be3d81b3-9bbd-4b58-98f6-6180911cea96",
-             issue="01a2b2bc-36e1-7b75-bd2b-3f8e455458dd",
-             agent="956acca2-b8a6-4c52-92fa-3718de77abb7",
-             reviewer="ebe008e0-c3bf-455a-856c-453dcd34d0bd",
-             model="0c0e3051f131929182e2c023b9537f8b1c68adfe",
-             purpose="QA-AUDIO-01", language="中文", engine="CustomVoice",
-             cost=0, local_only=True, max_total=3)
-SCRIPT = "8c0244c3da505f00e9a6b396c837a014d106d9992dc85ca237f4832331e88fb1"
-PLAN = "da68406ee4eba8613b5042553ea19eab9db81604040a7ba1d8cc8537ae848e8c"
-TEXT = ("212c00f42da45e19cdb8de054e7000a6dc48fa34a7181a66a5c8dc9f7deb1d08",
-        "82a8931432e3a97edaf04723019d846146883698786f222cbf005c23d417be87")
-ACTIONS = ("first", "batch", "revise")
-DIRECTIONS = ("自然提议", "自然接话", "只在“先等一等”后延长停连，其余同版")
+PROFILE = SCOPE = {}
+ITEMS = []
+SCRIPT = PLAN = None
+DEADLINE = 0
+ACTIVE = None
 
 
 def require(condition):
@@ -34,33 +24,78 @@ def require(condition):
 
 
 def digest(value):
-    require(isinstance(value, str) and len(value) == 64 and bytes.fromhex(value).hex() == value)
+    require(isinstance(value,str) and re.fullmatch("[0-9a-f]{64}",value))
     return value
 
 
 def identifier(value):
-    require(str(uuid.UUID(value)) == value and uuid.UUID(value).int != 0)
+    require(str(uuid.UUID(value))==value and uuid.UUID(value).int!=0)
     return value
 
 
+def protected(path):
+    require(path.is_absolute() and path.resolve(strict=True)==path and path.stat().st_nlink==1)
+    return path.read_bytes()
+
+
+def activate(base):
+    global ACTIVE, PROFILE, SCOPE, SCRIPT, PLAN, DEADLINE, ITEMS, HOME, BASE, POLICY
+    raw = protected(base/"active.json")
+    selection = json.loads(raw)
+    issue = identifier(selection["issue"])
+    home = base/"tasks"/issue
+    policy = protected(home/"contract.json")
+    pin = hashlib.sha256(policy).hexdigest()
+    require(pin==digest(selection["contract"]))
+    p = json.loads(policy)
+    scope,items = p["scope"],p["items"]
+    require(scope["issue"]==issue and type(scope["max_total"]) is int
+            and 0<len(items)==scope["max_total"] and type(p["deadline"]) is int
+            and scope["engine"]=="CustomVoice" and scope["local_only"] is True and scope["cost"]==0)
+    for k in ("workspace","project","agent","reviewer"):
+        identifier(scope[k])
+    require(len({identifier(p["lead"]),scope["agent"],scope["reviewer"]})==3)
+    for i,item in enumerate(items):
+        require(all((t["turn_id"],t["variant"])!=(item["turn_id"],item["variant"]) for t in items[:i]))
+        require(all(re.fullmatch("[A-Za-z0-9_-]{1,80}",item[k]) for k in ("turn_id","variant")))
+        digest(item["text_sha256"])
+        j = item["prior"]
+        if j is None:
+            require(item["command"] in ("first","batch") and item["action"]=="recording.produce"
+                    and all(t["turn_id"]!=item["turn_id"] for t in items[:i]))
+        else:
+            require(type(j) is int and 0<=j<i and item["command"]=="revise"
+                    and item["action"]=="recording.rework" and items[j]["variant"]!=item["variant"]
+                    and all(items[j][k]==item[k] for k in ("turn_id","text_sha256","character_id","voice_version","seed")))
+    PROFILE,SCOPE,ITEMS,DEADLINE = p,scope,items,p["deadline"]
+    SCRIPT,PLAN = digest(p["script"]),digest(p["plan"])
+    BASE,HOME,POLICY,ACTIVE = base,home,pin,raw
+    return selection
+
+
+def current():
+    require(ACTIVE and protected(BASE/"active.json")==ACTIVE and time.time()<DEADLINE
+            and hashlib.sha256(protected(HOME/"contract.json")).hexdigest()==POLICY
+            and not any((HOME/name).exists() for name in ("inputs/REVOKED","owner/STOP","work/STOP")))
+
+
 def parse(request):
-    n = ACTIONS.index(request["action"])
-    i = min(n, 1)
     row, = request["turns"]
-    expected = dict(turn_id=("QA101", "QA102")[i], character_id=("QA-A", "QA-B")[i],
-                    text_sha256=TEXT[i], voice_version=("Vivian", "Ryan")[i],
-                    variant="v2" if n == 2 else "v1",
-                    contract_sha256=digest(row["contract_sha256"]),
-                    prior_sha256=digest(row["prior_sha256"]) if n == 2 else None)
-    require(request == dict(schema="fanren.audio-request/v1", action=ACTIONS[n],
-                            operation=identifier(request["operation"]), turns=[expected],
-                            script_sha256=SCRIPT, acceptance_sha256=PLAN,
+    n, = [i for i,t in enumerate(ITEMS) if (t["turn_id"],t["variant"],t["command"]) ==
+          (row["turn_id"],row["variant"],request["action"])]
+    item = ITEMS[n]
+    expected = {k:item[k] for k in ("turn_id","character_id","text_sha256","voice_version","variant")}
+    expected.update(contract_sha256=digest(row["contract_sha256"]),
+                    prior_sha256=digest(row["prior_sha256"]) if item["prior"] is not None else None)
+    require(request == dict(schema="fanren.audio-request/v1",action=item["command"],
+                            operation=identifier(request["operation"]),turns=[expected],
+                            script_sha256=SCRIPT,acceptance_sha256=PLAN,
                             manifest_sha256=digest(request["manifest_sha256"])))
     return n
 
 
 def bridge(mode, binding):
-    path, pin, _ = RELEASE
+    path, pin = RELEASE[:2]
     program = Path(path)
     require(program.is_absolute() and program.resolve(strict=True) == program)
     require(hashlib.sha256(program.read_bytes()).hexdigest() == digest(pin))
@@ -96,21 +131,22 @@ def transact(db, request, n, recovery):
         return dict(state="evidence_only", operation=op, receipt_ref=reply["receipt_ref"],
                     wav_sha256=reply["wav_sha256"], retry_permitted=False)
 
-    binding = dict(scope=SCOPE, request=request, direction=DIRECTIONS[n],
-                   action="recording.rework" if n == 2 else "recording.produce")
+    binding = dict(scope=SCOPE, request=request, direction=ITEMS[n]["direction"],
+                   action=ITEMS[n]["action"])
     # A committed pending row fences every subsequent operation, even after a crash.
     with db:
         db.execute("BEGIN IMMEDIATE")
         rows = db.execute("SELECT slot,binding,wav FROM attempts ORDER BY slot").fetchall()
         require([r[0] for r in rows] == list(range(n)) and all(r[2] for r in rows))
-        if n == 2:
-            old = json.loads(rows[1][1])["request"]["turns"][0]
+        j = ITEMS[n]["prior"]
+        if j is not None:
+            old = json.loads(rows[j][1])["request"]["turns"][0]
             new = request["turns"][0]
-            require(new["prior_sha256"] == rows[1][2] and
+            require(new["prior_sha256"] == rows[j][2] and
                     new["contract_sha256"] == old["contract_sha256"])
         db.execute("INSERT INTO attempts(slot,operation,binding) VALUES(?,?,?)",
                    (n, op, json.dumps(binding)))
-    require(time.time() < DEADLINE)
+    current()
     pre = bridge("preflight", binding)
     require(pre["authorized"] is True and pre["supervised"] is True and pre["licensed"] is True
             and pre["independent_pass"] is True and pre["active"] is True
@@ -124,7 +160,9 @@ def transact(db, request, n, recovery):
     with db:
         db.execute("UPDATE attempts SET binding=? WHERE operation=?", (json.dumps(binding), op))
     require(time.time() < binding["expires"])
+    current()
     reply = bridge("dispatch", binding)
+    current()
     check_terminal(reply)
     require(time.time() < binding["expires"])
     with db:
@@ -137,16 +175,35 @@ def main():
     if RELEASE is None:
         raise PermissionError("disabled")
     require(sys.argv[1:] in ([], ["--receipt"]))
+    selection = activate(Path(RELEASE[0]).parent.parent)
+    path = HOME/"work"/"gate.sqlite3"
+    anchor = json.loads(protected(HOME/"anchor"))
+    require(path.resolve(strict=True)==path and anchor==dict(issue=SCOPE["issue"],root=str(HOME),
+            inode=path.stat().st_ino,contract=POLICY))
     raw = sys.stdin.buffer.read(65537)
-    require(len(raw) <= 65536)
+    require(len(raw)<=65536)
     request = json.loads(raw)
-    n = parse(request)
-    path = Path(RELEASE[2])
-    require(path.is_absolute() and path.resolve(strict=True) == path)
+    recovery = bool(sys.argv[1:])
+    if not recovery:
+        current()
+        require(selection["operation"]==request["operation"] and
+                type(selection["slot"]) is int and 0<=selection["slot"]<len(ITEMS))
+        request["turns"][0]["variant"] = ITEMS[selection["slot"]]["variant"]
+        n = parse(request)
+        require(n==selection["slot"])
     db = sqlite3.connect(path.as_uri()+"?mode=rw", uri=True)
     try:
         db.execute("PRAGMA synchronous=FULL")
-        return transact(db, request, n, bool(sys.argv[1:]))
+        require(db.execute("SELECT issue FROM gate").fetchall()==[(SCOPE["issue"],)])
+        if recovery:
+            require(set(request)=={"operation"})
+            row = db.execute("SELECT binding FROM attempts WHERE operation=?",(identifier(request["operation"]),)).fetchone()
+            require(row)
+            saved = json.loads(row[0])["request"]
+            require(saved["operation"]==request["operation"])
+            request = saved
+            n = parse(request)
+        return transact(db,request,n,recovery)
     finally:
         db.close()
 

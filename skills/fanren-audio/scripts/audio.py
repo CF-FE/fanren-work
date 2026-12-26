@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local-only deterministic audio preparation, checks and assembly.
 
-No TTS, service calls, authorization grants, asset adoption or automatic retakes.
+Managed commands require an independently bound release. No automatic retries or grants.
 """
 import argparse
 import array
@@ -526,29 +526,40 @@ def verify(script_path, manifest_path, output_dir, mp3_sha256, max_seconds=MAX_S
 
 # Installed by the reviewed host release only. No user-selected executable,
 # environment fallback or authorization in a material manifest.
-MANAGED_CLIENT = None
-QA_CLIENT = (str(Path(__file__).resolve().with_name("qa_client.py")),
-             "f53d3007825b2ec39886db854b162b8e803bdcbc92800ad01e58bf55d19e9fe9")
-QA_SCRIPT = "8c0244c3da505f00e9a6b396c837a014d106d9992dc85ca237f4832331e88fb1"
-QA_PLAN = "da68406ee4eba8613b5042553ea19eab9db81604040a7ba1d8cc8537ae848e8c"
+CLIENT = (str(Path(__file__).resolve().with_name("qa_client.py")),
+          "e7f10875f7c5ae12811051762730ac42eba2aa39352b2eea40d74692668f78c4")
 
-
-def qa_inventory(m, plan, acceptance):
-    qa = m["episode_id"] == "QA-AUDIO-01"
-    if not qa:
-        if acceptance or m["scope"] == "qa-only" or any(r["turn_id"].startswith("QA") for r in plan):
-            fail("mixed QA and episode")
-        return
-    if not acceptance or m["script_sha256"] != QA_SCRIPT or m["scope"] != "qa-only":
-        fail("wrong QA scope or materials")
-    check_hash(acceptance, QA_PLAN)
-    items = read_json(acceptance)["items"]
-    for row, item in zip(plan, items[:2], strict=True):
-        if (row["turn_id"], row["text_sha256"], row["voice_version"]) != (
-                item["turn"], item["text_sha256"], item["preset_candidate"]):
-            fail("wrong QA binding")
-    check_hash(acceptance, QA_PLAN)
-
+def invoke_client(request, recovery=False):
+    exe,pin = CLIENT
+    check_hash(exe,pin)
+    cmd = [sys.executable,"-B","-I","-S",exe]
+    if recovery:
+        cmd.append("--receipt")
+    try:
+        raw = subprocess.run(cmd,input=json.dumps(request).encode(),stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL,timeout=1800)
+        reply = json.loads(raw.stdout)
+        if raw.returncode and reply.get("state")=="disabled":
+            raise PermissionError("disabled")
+        if raw.returncode:
+            fail("unknown")
+        if recovery:
+            if (reply["state"]!="evidence_only" or reply["retry_permitted"] is not False
+                    or reply["operation"]!=request["operation"]):
+                fail("wrong receipt")
+            require_hash(reply["wav_sha256"],"original WAV")
+        else:
+            echoed = reply["request"]
+            require_text(echoed["turns"][0].pop("variant"),"variant")
+            if echoed!=request or reply["state"]!="returned" or reply["pending"] is not False:
+                fail("wrong response")
+        receipt = require_text(reply["receipt_ref"],"original receipt")
+    except PermissionError:
+        raise
+    except (OSError,ValueError,KeyError,IndexError,TypeError,AttributeError,subprocess.SubprocessError,KeyboardInterrupt):
+        fail("STOP UNKNOWN: reconcile original operation "+request["operation"]+"; do not retry")
+    return reply if recovery else dict(result="receipt_only",operation=request["operation"],
+                                        receipt_ref=receipt,production_authorized=False)
 
 
 def inventory(args):
@@ -571,7 +582,7 @@ def inventory(args):
                          voice_version=require_text(slot["voice_version"], "voice_version"),
                          contract_sha256=require_hash(slot["contract_sha256"], "contract")))
     check_hash(manifest, args.manifest_sha256)
-    qa_inventory(m, plan, args.acceptance)
+
     result["plan"] = plan
     return result, m, slots
 
@@ -589,46 +600,11 @@ def managed(args, report, slots):
             fail("record only missing turns; revise only existing audio")
         row["prior_sha256"] = slots[ident].get("sha256")
     op = require_text(args.operation, "original operation")
-    client = MANAGED_CLIENT
-    if args.acceptance:
-        client = QA_CLIENT
-        if (args.action, ids) not in (("first", ["QA101"]), ("batch", ["QA102"]), ("revise", ["QA102"])):
-            fail("wrong QA variant")
-        selected[0]["variant"] = "v2" if args.action == "revise" else "v1"
-    if client is None:
-        raise PermissionError("disabled: no reviewed managed client; no dispatch")
-    exe, pin = client
-    if not Path(exe).is_absolute():
-        raise PermissionError("Win managed host required")
-    check_hash(exe, pin)
-    if not args.acceptance and os.name != "nt":
-        raise PermissionError("Win managed host required")
-    request = dict(acceptance_sha256=QA_PLAN if args.acceptance else None,
-                   schema="fanren.audio-request/v1", action=args.action, operation=op,
-                   script_sha256=args.turns_sha256, manifest_sha256=args.manifest_sha256,
-                   turns=selected)
-    # Remote admission owns the durable once-only lock, live authority,
-    # same-Job supervision and stop/reconciliation on disconnect.
-    try:
-        command = [sys.executable, "-B", "-I", "-S", exe] if args.acceptance else [exe]
-        raw = subprocess.run(command, input=json.dumps(request).encode(), stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL, check=False, timeout=1800)
-        if raw.returncode and args.acceptance and json.loads(raw.stdout).get("state") == "disabled":
-            raise PermissionError("disabled")
-        if raw.returncode:
-            fail("unsettled")
-        reply = json.loads(raw.stdout)
-        if (not isinstance(reply, dict) or reply.get("request") != request or
-                reply.get("state") != "returned" or reply.get("pending") is not False):
-            fail("unsettled")
-        receipt = require_text(reply["receipt_ref"], "original receipt")
-    except PermissionError as exc:
-        if str(exc) == "disabled":
-            raise PermissionError("disabled: no QA release; no dispatch")
-        fail("STOP UNKNOWN: reconcile original operation " + op)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError, KeyboardInterrupt):
-        fail("STOP UNKNOWN: reconcile original operation " + op + "; do not retry")
-    return dict(result="receipt_only", operation=op, receipt_ref=receipt, production_authorized=False)
+    if len(selected)!=1:
+        fail("one independently authorized operation per turn")
+    return invoke_client(dict(acceptance_sha256=sha256(args.acceptance) if args.acceptance else None,
+                               schema="fanren.audio-request/v1",action=args.action,operation=op,
+                               script_sha256=args.turns_sha256,manifest_sha256=args.manifest_sha256,turns=selected))
 
 
 def station(args):
@@ -643,8 +619,10 @@ def station(args):
         new = read_json(args.replacement)
         check_hash(args.replacement, args.replacement_sha256)
         old = slots[args.turn]
-        if args.acceptance and old.get("artifact") and args.turn != "QA102":
-            fail("QA revision restricted to QA102")
+        if args.acceptance and old.get("artifact"):
+            variants = {r["variant"] for r in read_json(args.acceptance)["items"] if r["turn"]==args.turn}
+            if len(variants)<2:
+                fail("no revision in acceptance plan")
         for key in ("turn_id", "text_sha256", "character_id", "voice_version", "contract_sha256"):
             if new[key] != old[key]:
                 fail("replacement changed " + key)
@@ -695,6 +673,7 @@ def cli():
     l.add_argument("path"); l.add_argument("--window-ms", type=int, default=200); l.add_argument("--sha256")
     r = subs.add_parser("mp3", help="probe and fully decode an existing MP3")
     r.add_argument("path"); r.add_argument("--sha256")
+    subs.add_parser("receipt").add_argument("--operation",required=True)
     actions = ("recover", "first", "batch", "revise", "replace", "handoff")
     for action in ("check", "assemble", "verify", *actions):
         x=subs.add_parser(action)
@@ -720,7 +699,9 @@ def cli():
             x.add_argument("--mp3-bitrate", type=int, help="optional, authorized local MP3 export kb/s")
     a=p.parse_args()
     try:
-        if a.action in actions:
+        if a.action=="receipt":
+            v=invoke_client(dict(operation=a.operation),True)
+        elif a.action in actions:
             v=station(a)
         elif a.action=="wav":
             v=pcm16(a.path,rate=a.rate,expected_hash=a.sha256)[2]

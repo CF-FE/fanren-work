@@ -310,19 +310,11 @@ class AudioTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0 if ok else 1, run.stderr + run.stdout)
         return json.loads(run.stdout)
 
-    def test_separate_qa_and_client_pin(self):
-        from types import SimpleNamespace
-        args = SimpleNamespace(turn=["QA101"], operation="synthetic", action="first", acceptance=True)
-        report = dict(plan=[dict(turn_id="QA101")], missing=["QA101"])
-        with patch.object(a, "QA_CLIENT", None), patch.object(a, "MANAGED_CLIENT", (str(MODULE), "0"*64)), patch.object(a.subprocess, "run") as run:
-            with self.assertRaises(PermissionError):
-                a.managed(args, report, {"QA101": {}})
-            args.acceptance = False
-            with self.assertRaisesRegex(ValueError, "SHA-256"):
-                a.managed(args, report, {"QA101": {}})
+    def test_client_pin(self):
+        with patch.object(a,"CLIENT",(str(MODULE),"0"*64)),patch.object(a.subprocess,"run") as run:
+            with self.assertRaisesRegex(ValueError,"SHA-256"):
+                a.invoke_client({"operation":"fixture"})
             run.assert_not_called()
-        with self.assertRaisesRegex(ValueError, "mixed"):
-            a.qa_inventory(self.m, report["plan"], None)
 
     def test_disabled_and_recovery(self):
         for slot in self.m["slots"]:
