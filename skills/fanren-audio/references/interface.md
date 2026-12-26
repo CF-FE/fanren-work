@@ -124,3 +124,26 @@ python3 -B -m unittest discover -s tests -v
 ```
 
 所有夹具均为程序构造的模拟 PCM，不代表真实语音、生产首件、Guard 权限或人耳听评。测试不联网、不取模型、不启动生产。
+
+## 岗位操作
+
+### 禁用安装与回退
+
+- 本包五件为 SKILL.md、references/{interface,production}.md、scripts/audio.py、tests/test_audio.py。Win 维护人核受管 Git 同提交可取，独审后在 fanren-repo 取包器同时固定 REV、fanren-audio 的 PINS 并复核其余包。缓存按新 REV 隔离，不覆盖旧树。目标岗本人在独立 Run 使用 read_fanren_skill，唯一参数 skill=fanren-audio。核返回 commit、逐件 sha256、directory 与 python_executable；不接受转发目录、附件或自行安装。旧 pin 拒绝新版是预期行为。
+- Python 3.11 标准库，Win 核 3.11.15 隔离环境。编码与复验需受控 PATH 的 ffmpeg、ffprobe 8.1.2，核 docs/locks/ffmpeg-8.1.2-sources.json。生成宿主另核 docs/locks/qwen-tts-int4-win64-py311-cu128.lock.txt、CUDA 设备/显存、包导入及权重实际加载；项目保管方按独立清单核模型、合同和许可。Skill 不读权重、密钥或原账。岗只读冻结件与程序，只写自己的新候选与交件目录。先用 --help 和独立临时目录 tests/test_audio.py 验安装。
+- 回退先由维护端停新，监督端核原操作号、Job 终态、余进程、扣用和产物，未知继续封停。保留运行目录及全部回执。恢复取包器此前 REV fe2da1de9a5ab4b22db0bfa9ddd0cedd8d154eea 和音频 pin 9c41410f25db9bc52d4a5ff1d937a7d4ed99542aeb82ac2cbb71592ba1b2261e，另起空目录读回五件及 0.2.4。回退不恢复旧授权。
+
+### 操作顺序
+
+以下用 Python 参数数组表示。共同参数 M 为 --script turns.json --turns-sha256 原帖摘要 --manifest selected.json --manifest-sha256 选版摘要。新命令要求每轮都有槽行，含 turn_id、character_id、text_sha256、voice_version、contract_sha256（独立核准合同原件摘要）。未选槽省略 artifact 和 sha256。已采用槽沿上文。只在可信私有目录使用；备料引用、哈希及本地缺槽均不能证明准录、未消耗或采用。
+
+1. recover M 列原序 plan、已选原音行与 missing。读取失败、摘要不符、坏音、UNKNOWN 均先保全对账。每次中断先核原号，再从最近核准清单恢复。缺 WAV 而有账或已报先找回原件，禁止自动补录。
+2. first M --turn ID --operation 原号 请求单首件。按独审采用及新许可用 batch M --turn ID [--turn ID] --operation 原号 原序请求缺项。revise M --turn ID --operation 返修原号 只对已选单轮，受管端从该号取已批表演调整，保留原词原声。只接收 receipt_ref，另核原号、实物和采用决定。无客户端返回 disabled，无任何裸模型回落。
+3. 核新原音 wav、levels、pace 及独听。replace M --turn ID --replacement slot.json --replacement-sha256 采用行摘要 --new-manifest selected-v2.json 使用完整新采用行，原件另名，清单同目录只建新文件。失败的新清单隔离。回读后按新采用摘要更新 M，重复 recover。缺未选槽可用同命令补入。
+4. 按上文 check、assemble，用更新后的脚本与清单，导出前核 recover 全齐，保留旧目录。handoff M --output-dir candidate-v2 --mp3-sha256 指定轨独立摘要 输出 JSON，含母带、原音、采样边界、回执摘要与 MP3 流 start_time 秒数。流起点与播放器实际延迟分别核。沿原卡交该 JSON、原音各版、清单、母带、MP3、采样回执、合同定位、原号及用量、接收人、听审与未验范围。工具不代发。
+
+### 受管边界
+
+两个客户端在本版均为空。须另由独立发行方绑定只读绝对 EXE 与 SHA-256 并重新定版独审。操作人无配置入口。客户端协议为 stdin 单份 UTF-8 fanren.audio-request/v1 JSON（见 managed），stdout 返回 request 原样、state=returned、pending=false、receipt_ref。受管端按原号独立解析冻结件与合同，核当前本人、限次、原件、期限、停令及同 Job 监督，串行复核与消费，持久防重。Guard 维护方签发，监督人独立停新核退。客户端断联或超时须宿主独立收回 Job，现场未证不得启用。异常 STOP UNKNOWN 只按原号交维护人，禁止重试或重置。415 的 first_cast.independent_take 仅原单槽且有独立 Owner，不实现此通用协议，禁止借用。
+
+QA-AUDIO-01 v1 在 M 另加 --acceptance 原验收清单，scope=qa-only，保留原稿 production_authorized=false。QA101 Vivian 对应 first、QA102 Ryan 对应 batch，仅 QA102 可 revise v2，按原验收清单延长指定停连。QA_CLIENT 独立核中文 CustomVoice 版本、两预置许可、本人及每项唯一原号，各最多一次合计三次，零增费，截止北京时间 2027-01-02 22:10 或现权更早截止。只限内部，禁克隆、入库、发布。业务同意与清单不授执行权。三份原音与两版采用清单均保留，分别核听。QA 不得转往正片或 415。

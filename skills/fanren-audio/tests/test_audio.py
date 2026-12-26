@@ -301,5 +301,68 @@ class AudioTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "master differs"):
             a.verify(self.sp, self.mp, dest, receipt["mp3"]["sha256"], turns_sha256=self.pin)
 
+    def station_cli(self, action, *extra, manifest=None, ok=True):
+        manifest = manifest or self.mp
+        run = subprocess.run([sys.executable, "-B", "-I", str(MODULE), action,
+                              "--script", str(self.sp), "--turns-sha256", self.pin,
+                              "--manifest", str(manifest), "--manifest-sha256", a.sha256(manifest),
+                              *map(str, extra)], capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0 if ok else 1, run.stderr + run.stdout)
+        return json.loads(run.stdout)
+
+    def test_separate_qa_and_client_pin(self):
+        from types import SimpleNamespace
+        args = SimpleNamespace(turn=["QA101"], operation="synthetic", action="first", acceptance=True)
+        report = dict(plan=[dict(turn_id="QA101")], missing=["QA101"])
+        with patch.object(a, "MANAGED_CLIENT", (str(MODULE), "0"*64)), patch.object(a.subprocess, "run") as run:
+            with self.assertRaises(PermissionError):
+                a.managed(args, report, {"QA101": {}})
+            args.acceptance = False
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                a.managed(args, report, {"QA101": {}})
+            run.assert_not_called()
+        with self.assertRaisesRegex(ValueError, "mixed"):
+            a.qa_inventory(self.m, report["plan"], None)
+
+    def test_disabled_and_recovery(self):
+        for slot in self.m["slots"]:
+            slot["contract_sha256"] = "a"*64
+        del self.m["slots"][1]["artifact"]
+        self.update()
+        self.assertEqual(self.station_cli("recover")["missing"], ["T002"])
+        for verb, turn in (("first","T002"), ("batch","T002"), ("revise","T001")):
+            result = self.station_cli(verb, "--operation", "fixture", "--turn", turn, ok=False)
+            self.assertIn("disabled", result["error"])
+        self.station_cli("first", "--operation", "fixture", "--turn", "T001", ok=False)
+        self.m["slots"][1]["character_id"] = "wrong"
+        self.update()
+        self.station_cli("recover", ok=False)
+
+    def test_replace_export_handoff(self):
+        for slot in self.m["slots"]:
+            slot["contract_sha256"] = "a"*64
+        self.update()
+        original = a.sha256(self.mp)
+        wav(self.base/"3.wav", [1200,-1200]*8000)
+        new = dict(self.m["slots"][1], artifact="3.wav", sha256=a.sha256(self.base/"3.wav"),
+                   adoption_ref="a2", source_ref="s2", review_ref="r2")
+        replacement = self.base/"slot.json"
+        write_json(replacement,new)
+        revised = self.base/"rev.json"
+        options = ("--turn","T002","--replacement",replacement,"--replacement-sha256",
+                   a.sha256(replacement),"--new-manifest",revised)
+        self.station_cli("replace", *options)
+        self.station_cli("replace", *options, ok=False)
+        self.assertEqual(a.sha256(self.mp), original)
+        self.assertEqual(a.read_json(revised)["slots"][0], self.m["slots"][0])
+        self.assertTrue(self.station_cli("recover", manifest=revised)["complete"])
+        out = self.base/"candidate"
+        r = a.assemble(self.sp,revised,out,mp3_bitrate=128,turns_sha256=self.pin)
+        opts = ("--output-dir",out,"--mp3-sha256",r["mp3"]["sha256"])
+        result = self.station_cli("handoff", *opts, manifest=revised)
+        self.assertEqual(result["master_sha256"],r["master"]["sha256"])
+        self.assertTrue(math.isfinite(float(result["stream_start_seconds"])))
+        self.station_cli("handoff", *opts, ok=False)
+
 if __name__ == "__main__":
     unittest.main()

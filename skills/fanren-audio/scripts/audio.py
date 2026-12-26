@@ -524,6 +524,152 @@ def verify(script_path, manifest_path, output_dir, mp3_sha256, max_seconds=MAX_S
             "review_state":"not_performed_by_tool"}
 
 
+# Installed by the reviewed host release only. No user-selected executable,
+# environment fallback or authorization in a material manifest.
+MANAGED_CLIENT = None
+QA_CLIENT = None
+QA_SCRIPT = "8c0244c3da505f00e9a6b396c837a014d106d9992dc85ca237f4832331e88fb1"
+QA_PLAN = "da68406ee4eba8613b5042553ea19eab9db81604040a7ba1d8cc8537ae848e8c"
+
+
+def qa_inventory(m, plan, acceptance):
+    qa = m["episode_id"] == "QA-AUDIO-01"
+    if not qa:
+        if acceptance or m["scope"] == "qa-only" or any(r["turn_id"].startswith("QA") for r in plan):
+            fail("mixed QA and episode")
+        return
+    if not acceptance or m["script_sha256"] != QA_SCRIPT or m["scope"] != "qa-only":
+        fail("wrong QA scope or materials")
+    check_hash(acceptance, QA_PLAN)
+    items = read_json(acceptance)["items"]
+    for row, item in zip(plan, items[:2], strict=True):
+        if (row["turn_id"], row["text_sha256"], row["voice_version"]) != (
+                item["turn"], item["text_sha256"], item["preset_candidate"]):
+            fail("wrong QA binding")
+    check_hash(acceptance, QA_PLAN)
+
+
+
+def inventory(args):
+    script, manifest = args.script, args.manifest
+    check_hash(script, args.turns_sha256)
+    check_hash(manifest, args.manifest_sha256)
+    _, m, turns, slots, _ = load_inputs(script, manifest)
+    result = inspect(script, manifest, args.max_seconds, turns_sha256=args.turns_sha256)
+    if result["invalid"]:
+        fail(str(result["invalid"]))
+    plan = []
+    for t in turns:
+        ident = t["id"]
+        slot = slots[ident]
+        if (slot["character_id"] != t["character_id"] or
+                slot["text_sha256"] != textsha(t["text"])):
+            fail("wrong role or text: " + ident)
+        plan.append(dict(turn_id=ident, character_id=t["character_id"],
+                         text_sha256=slot["text_sha256"],
+                         voice_version=require_text(slot["voice_version"], "voice_version"),
+                         contract_sha256=require_hash(slot["contract_sha256"], "contract")))
+    check_hash(manifest, args.manifest_sha256)
+    qa_inventory(m, plan, args.acceptance)
+    result["plan"] = plan
+    return result, m, slots
+
+
+def managed(args, report, slots):
+    ids = args.turn
+    if len(set(ids)) != len(ids) or (args.action != "batch" and len(ids) != 1):
+        fail("invalid turn selection")
+    selected = [row for row in report["plan"] if row["turn_id"] in ids]
+    if [row["turn_id"] for row in selected] != ids:
+        fail("unknown or unordered selection")
+    for row in selected:
+        ident = row["turn_id"]
+        if (ident in report["missing"]) == (args.action == "revise"):
+            fail("record only missing turns; revise only existing audio")
+        row["prior_sha256"] = slots[ident].get("sha256")
+    op = require_text(args.operation, "original operation")
+    client = MANAGED_CLIENT
+    if args.acceptance:
+        client = QA_CLIENT
+        if (args.action, ids) not in (("first", ["QA101"]), ("batch", ["QA102"]), ("revise", ["QA102"])):
+            fail("wrong QA variant")
+        selected[0]["variant"] = "v2" if args.action == "revise" else "v1"
+    if client is None:
+        raise PermissionError("disabled: no reviewed managed client; no dispatch")
+    exe, pin = client
+    if not Path(exe).is_absolute():
+        raise PermissionError("Win managed host required")
+    check_hash(exe, pin)
+    if os.name != "nt":
+        raise PermissionError("Win managed host required")
+    request = dict(acceptance_sha256=QA_PLAN if args.acceptance else None,
+                   schema="fanren.audio-request/v1", action=args.action, operation=op,
+                   script_sha256=args.turns_sha256, manifest_sha256=args.manifest_sha256,
+                   turns=selected)
+    # Remote admission owns the durable once-only lock, live authority,
+    # same-Job supervision and stop/reconciliation on disconnect.
+    try:
+        raw = subprocess.run([exe], input=json.dumps(request).encode(), stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, check=True, timeout=1800).stdout
+        reply = json.loads(raw)
+        if (not isinstance(reply, dict) or reply.get("request") != request or
+                reply.get("state") != "returned" or reply.get("pending") is not False):
+            fail("unsettled")
+        receipt = require_text(reply["receipt_ref"], "original receipt")
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, KeyboardInterrupt):
+        fail("STOP UNKNOWN: reconcile original operation " + op + "; do not retry")
+    return dict(result="receipt_only", operation=op, receipt_ref=receipt, production_authorized=False)
+
+
+def station(args):
+    report, m, slots = inventory(args)
+    if args.action == "recover":
+        return report
+    if args.action in ("first", "batch", "revise"):
+        return managed(args, report, slots)
+    if args.action == "replace":
+        path = Path(args.manifest)
+        check_hash(args.replacement, args.replacement_sha256)
+        new = read_json(args.replacement)
+        check_hash(args.replacement, args.replacement_sha256)
+        old = slots[args.turn]
+        if args.acceptance and old.get("artifact") and args.turn != "QA102":
+            fail("QA revision restricted to QA102")
+        for key in ("turn_id", "text_sha256", "character_id", "voice_version", "contract_sha256"):
+            if new[key] != old[key]:
+                fail("replacement changed " + key)
+        if old.get("artifact") and (old["artifact"] == new["artifact"] or old["sha256"] == new["sha256"]):
+            fail("preserve previous take")
+        for key in ("source_ref", "review_ref", "adoption_ref"):
+            if old.get(key) and old[key] == new[key]:
+                fail("stale " + key)
+        if new.get("stage") != "adopted" or not new.get("artifact"):
+            fail("missing adopted replacement")
+        m["slots"][m["slots"].index(old)] = new
+        out = Path(args.new_manifest)
+        if out.resolve().parent != path.resolve().parent:
+            fail("keep manifest beside original")
+        with out.open("x", encoding="utf8") as f:
+            json.dump(m, f, ensure_ascii=False, indent=2)
+        checked = inspect(args.script, out, args.max_seconds, turns_sha256=args.turns_sha256)
+        if checked["invalid"] or args.turn in checked["missing"]:
+            fail("invalid candidate; quarantine new manifest")
+        return checked
+    out = Path(args.output_dir)
+    verified = verify(args.script, args.manifest, out, args.mp3_sha256, args.max_seconds,
+                      turns_sha256=args.turns_sha256)
+    mp3 = out / "delivery.mp3"
+    start = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "a:0",
+                                     "-show_entries", "stream=start_time", "-of", "csv=p=0",
+                                     str(mp3.resolve())], text=True).strip()
+    if not math.isfinite(float(start)):
+        fail("unknown MP3 origin")
+    check_hash(mp3, args.mp3_sha256)
+    check_hash(args.manifest, args.manifest_sha256)
+    return dict(verified, stream_start_seconds=start, inventory=report,
+                receipt_sha256=sha256(out / "assembly-receipt.json"))
+
+
 def cli():
     p = argparse.ArgumentParser(description=__doc__)
     subs = p.add_subparsers(dest="action", required=True)
@@ -539,22 +685,34 @@ def cli():
     l.add_argument("path"); l.add_argument("--window-ms", type=int, default=200); l.add_argument("--sha256")
     r = subs.add_parser("mp3", help="probe and fully decode an existing MP3")
     r.add_argument("path"); r.add_argument("--sha256")
-    for action in ("check", "assemble", "verify"):
+    actions = ("recover", "first", "batch", "revise", "replace", "handoff")
+    for action in ("check", "assemble", "verify", *actions):
         x=subs.add_parser(action)
         x.add_argument("--script", required=True); x.add_argument("--manifest", required=True)
         x.add_argument("--turns-sha256", required=action != "check",
                        help="independent SHA-256 of selected script file (required for assembly and verification)")
         x.add_argument("--max-seconds", type=int, default=MAX_SECONDS)
-        if action in ("assemble", "verify"):
+        if action in actions:
+            x.add_argument("--manifest-sha256", required=True)
+            x.add_argument("--acceptance")
+        if action in ("first", "batch", "revise"):
+            x.add_argument("--operation", required=True)
+            x.add_argument("--turn", required=True, action="append")
+        if action == "replace":
+            for name in ("turn", "replacement", "replacement-sha256", "new-manifest"):
+                x.add_argument("--"+name, required=True)
+        if action in ("assemble", "verify", "handoff"):
             x.add_argument("--output-dir", required=True)
-        if action == "verify":
+        if action in ("verify", "handoff"):
             x.add_argument("--mp3-sha256", required=True)
         if action == "assemble":
             x.add_argument("--draft-srt", action="store_true", help="also export a provisional turn-boundary SRT")
             x.add_argument("--mp3-bitrate", type=int, help="optional, authorized local MP3 export kb/s")
     a=p.parse_args()
     try:
-        if a.action=="wav":
+        if a.action in actions:
+            v=station(a)
+        elif a.action=="wav":
             v=pcm16(a.path,rate=a.rate,expected_hash=a.sha256)[2]
         elif a.action=="pace":
             v=pace(a.wav,read_json(a.standard),a.units,a.verified_units,a.sha256,

@@ -2,7 +2,7 @@
 name: fanren-audio
 description: 制作与复核凡人演义说书单集音频，处理冻结口播、角色配音、对白语速、局部质量、择版和母带装配，交付同版 WAV、MP3 与逐轮时间轴。用于实际配音、候选修复或已有音轨核收；不负责改写剧情、封面制图或发布。
 metadata:
-  version: "0.2.4"
+  version: "0.3.0"
 ---
 
 # 凡人单集音频
@@ -82,3 +82,7 @@ python3 scripts/audio.py verify --script turns.json --turns-sha256 "$TURNS_SHA25
 结果未知先沿原调用、Job、账、锁、落盘及原回件只读对账。确认未启动/未受理且授权仍有效才执行缺失动作。已耗失败保留账，不换号盲重试。连续失败、停令或权限拒绝立即停止相应生产动作，交原维护方，其他已授权独立工作继续。保留原音、失败对照、母带、字幕、选声及模型配置；临时文件仅在确认可恢复且获准时清理。
 
 [生产依据与实读来源](references/production.md) · [本地程序、交接格式与证据边界](references/interface.md) · [运行自检](tests/test_audio.py)
+
+## 8. 统一岗位入口 0.3.0
+
+先看[安装、受管边界和恢复](references/interface.md#岗位操作)。使用取包器返回的 Python 3.11，以 `-B -I scripts/audio.py` 运行。先 recover 核料，再分 first、batch、revise 请求独立受管作业。此候选两类客户端均未绑定，生成命令拒绝执行。已有采用件用 replace 逐槽另存清单，check 检查，assemble 输出全新目录，handoff 核对指定轨并交回。QA 专件与正片隔离，严禁拿生成命令试通道。
