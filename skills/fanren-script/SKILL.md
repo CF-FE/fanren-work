@@ -2,7 +2,7 @@
 name: fanren-script
 description: 凡人修仙传单集原创演义说书台本制作、分集规划、改稿与同版审稿；从已获准的原著章段和篇章规划重构可演绎场面，交付纯口播、明确角色归属的逐轮清单、审稿证据与下游候选输入。提供本地 EPUB 索引、原料清单校验、TSV 编译和版本差异程序。不用于整本原著复制、录音、制图、冻结审批或发布。
 metadata:
-  version: "0.2.2"
+  version: "0.2.3"
 ---
 
 # 凡人单集台本
@@ -40,8 +40,13 @@ python3 scripts/episode_script.py epub-index --epub source.epub --out epub-index
 python3 scripts/episode_script.py sources --spec source-spec.json --root raw --out source-manifest.json
 python3 scripts/episode_script.py compile --meta episode.json --roles roles.json --turns turns.tsv --sources source-manifest.json --cpm 300 --out draft-v1
 python3 scripts/episode_script.py verify draft-v1
+# 改稿时将 episode.json 的 script_version 升为 v2，核前版摘要后执行
+python3 scripts/episode_script.py compile --previous draft-v1 --meta episode.json --roles roles.json --turns turns.tsv --sources source-manifest.json --cpm 300 --out draft-v2
+python3 scripts/episode_script.py verify draft-v2 --previous draft-v1
 python3 scripts/episode_script.py diff draft-v1 draft-v2
 ```
+
+同集首交用 `v1`，改稿按最近一次实际交件递增一版。制作和独审分别从原帖取前版，按其独立摘要核验。退修必须带 `--previous`，不得伪装首交。仅补交接记录沿用原件和原号。
 
 `--cpm 300` 是命令示例假设，绝非默认生产语速。取本集获准同风格实测或注明粗估依据。TSV/JSON 格式与最小示例见 [输入与候选格式](references/input-output.md)。程序只固定本地字节、结构、投影、版本与粗估；`--sources` 可在孤立改稿预检中暂缺，程序会记录未核来源，不把缺来源视为通过正式审稿。所有输出标记 candidate_not_frozen，不能直接依据该文件开始生产。
 

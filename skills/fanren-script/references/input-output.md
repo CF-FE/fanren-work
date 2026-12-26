@@ -39,7 +39,7 @@ python3 scripts/episode_script.py sources --spec source-spec.json --root raw --o
 ```json
 {
   "episode_id": "12-XX",
-  "script_version": "candidate-v1",
+  "script_version": "v1",
   "title": "古阵疑云",
   "couplet": ["石阶回首见风云", "一语探知旧阵疑"],
   "roadmap_ref": "篇章计划的版本和位置",
@@ -85,6 +85,8 @@ python3 scripts/episode_script.py diff draft-v1 draft-v2
 | manifest.json | 候选各输出文件相对路径、字节数、SHA-256；不包含自己，不无限递归 |
 | review.json | 版本及摘要绑定、技术检查范围、粗估、缺口和人工复审待办；没有自动判定通过 |
 | source-manifest.json | 若输入，可追溯的来源清单副本（仅摘要、定位及相对路径） |
+
+首交编译用 v1。改稿在 compile 和 verify 同时指定 `--previous 前版目录`，核同集、连续版本及内容变更。旧 candidate-vN 可衔接 v(N+1)，其他旧标签先核定基线。无前版的 verify 和普通 diff 可查历史，不证明修订连续。
 
 verify 查文件原字节、语音投影、offsets 和 review 绑定；不是签名或防伪授权，文件可被有权操作者改写，正式真实性回查原权威记录。diff 要求同集两份已验证候选，列新增/删除/改动/顺序及源与角色/元数据变化；它不决定是否只需修字幕或重录，同版独审和负责人核定影响。出错返回非零 2，不覆盖旧目录或原文件。部分新输出失败保留，修复后用新候选路径，不盲目覆盖旧件。
 

@@ -292,6 +292,24 @@ def preview(turns):
     return "\n\n".join(f'【{t["character_id"]}／{t["kind"]}／{t["id"]}】\n{t["text"]}' for t in turns)
 
 
+def check_revision(previous, current):
+    """Check the selected predecessor without changing historical candidates."""
+    old = verify_candidate(previous)
+    must(old["episode_id"] == current["episode_id"], "previous candidate belongs to another episode")
+    match = re.fullmatch(r"(?:candidate-)?v([1-9][0-9]*)", old["script_version"])
+    must(match, "unrecognized previous script_version; confirm the project baseline")
+    expected = f"v{int(match[1]) + 1}"
+    must(current["script_version"] == expected, f"expected script_version {expected}")
+
+    def content(data):
+        # Version changes metadata bytes even when the script is identical.
+        fields = {k: v for k, v in data.items() if k not in {"script_version", "input_sha256", "estimate"}}
+        inputs = data["input_sha256"]
+        return fields, inputs["roles"], inputs.get("source_manifest")
+
+    must(content(old) != content(current), "unchanged script; reuse the previous candidate")
+
+
 def compile_candidate(args):
     meta = get_meta(args.meta)
     roles = role_ids(args.roles)
@@ -312,6 +330,10 @@ def compile_candidate(args):
                                "metadata": filehash(args.meta),
                                "source_manifest": filehash(args.sources) if args.sources else None},
               "estimate": est}
+    if args.previous:
+        check_revision(args.previous, result)
+    else:
+        must(meta["script_version"] == "v1", "first script_version must be v1; use --previous for revisions")
     out = Path(args.out)
     # New directory only. A failed partial creation remains evidence, never overwritten.
     out.mkdir(parents=True, exist_ok=False)
@@ -425,8 +447,10 @@ def main():
     for k in ("meta","roles","turns","out"): a.add_argument("--"+k,required=True)
     a.add_argument("--sources");a.add_argument("--cpm",type=float,required=True,help="observed/assumed rate; not a production threshold")
     a.add_argument("--pause",type=float,default=0.3,help="rough pause seconds per sentence punctuation")
+    a.add_argument("--previous", help="previous candidate directory for revisions")
     a=s.add_parser("verify",help="read back candidate byte digests and projection")
     a.add_argument("candidate")
+    a.add_argument("--previous", help="require a consecutive revision against this candidate")
     a.add_argument("--turns-sha256", help="independent SHA-256 of the submitted turns.json")
     a=s.add_parser("diff",help="compare two verified candidate directories (read-only)")
     a.add_argument("old");a.add_argument("new")
@@ -441,10 +465,12 @@ def main():
         elif args.command == "compile": result=compile_candidate(args)
         elif args.command == "verify":
             d=verify_candidate(args.candidate)
+            if args.previous:
+                check_revision(args.previous, d)
             actual = filehash(Path(args.candidate)/"turns.json")
             if args.turns_sha256 is not None:
                 must(args.turns_sha256 == actual, "different candidate from submitted version")
-            result={"turns_sha256":actual, "submission_checked":args.turns_sha256 is not None,
+            result={"revision_checked":bool(args.previous), "turns_sha256":actual, "submission_checked":args.turns_sha256 is not None,
                     "episode_id":d["episode_id"],"script_version":d["script_version"],
                     "turn_count":len(d["turns"]),"spoken_sha256":d["spoken_sha256"],
                     "byte_and_projection_check":"pass","status":"candidate_not_frozen","production_authorized":False}

@@ -43,8 +43,8 @@ class TestCandidate(unittest.TestCase):
             w.writerows(rows)
     def cli(self,*args):
         return subprocess.run([sys.executable,str(SCRIPT),*map(str,args)],capture_output=True,text=True)
-    def compile(self, name):
-        return self.cli("compile","--meta",self.meta,"--roles",self.roles,"--turns",self.tsv,"--sources",self.manifest,"--cpm",300,"--out",self.root/name)
+    def compile(self, name, *extra):
+        return self.cli("compile","--meta",self.meta,"--roles",self.roles,"--turns",self.tsv,"--sources",self.manifest,"--cpm",300,"--out",self.root/name,*extra)
 
     def test_valid_candidate_and_exact_projection(self):
         r=self.compile("v1");self.assertEqual(r.returncode,0,r.stderr)
@@ -123,11 +123,47 @@ class TestCandidate(unittest.TestCase):
         self.assertNotEqual(self.cli("sources","--root",self.root/"raw","--spec",self.source_spec,"--out",self.root/"bad.json").returncode,0)
         self.assertFalse((self.root/"bad.json").exists())
 
+    def test_revision_checks_both_submission_and_review(self):
+        old = self.root/"first"
+        self.assertEqual(self.compile("first").returncode, 0)
+        meta = json.loads(self.meta.read_bytes())
+        meta["script_version"] = "v2"
+        self.meta.write_text(json.dumps(meta))
+        self.assertIn("unchanged", self.compile("empty", "--previous", old).stderr)
+        self.assertNotEqual(self.compile("unbound").returncode, 0)
+        self.rows[4][1] = "C001"
+        self.write_rows(self.rows)
+        for version in ("v1", "v3", "v02", "v0", "candidate-v2"):
+            meta["script_version"] = version
+            self.meta.write_text(json.dumps(meta))
+            self.assertIn("expected script_version v2", self.compile("bad", "--previous", old).stderr)
+            self.assertFalse((self.root/"bad").exists())
+        meta["script_version"] = "v2"
+        self.meta.write_text(json.dumps(meta))
+        result = self.compile("second", "--previous", old)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        new = self.root/"second"
+        self.assertEqual((old/"spoken.txt").read_bytes(), (new/"spoken.txt").read_bytes())
+        self.assertTrue(json.loads(self.cli("verify", new, "--previous", old).stdout)["revision_checked"])
+        self.assertNotEqual(self.cli("verify", old, "--previous", new).returncode, 0)
+        meta.update(episode_id="99-07", script_version="v3")
+        self.meta.write_text(json.dumps(meta))
+        self.assertIn("another episode", self.compile("other", "--previous", new).stderr)
+
+    def test_history_readable_but_same_number_not_a_revision(self):
+        self.assertEqual(self.compile("first").returncode, 0)
+        self.rows[0][2] = "石门合上了。"
+        self.write_rows(self.rows)
+        self.assertEqual(self.compile("other").returncode, 0)
+        old, other = self.root/"first", self.root/"other"
+        self.assertEqual(self.cli("diff", old, other).returncode, 0)
+        self.assertIn("expected script_version v2", self.cli("verify", other, "--previous", old).stderr)
+
     def test_diff_preserves_version_and_field_change(self):
         self.assertEqual(self.compile("v1").returncode,0)
         meta=json.loads(self.meta.read_text());meta["script_version"]="v2";self.meta.write_text(json.dumps(meta))
         rows=[r[:] for r in self.rows];rows[3][2]="听我说。";self.write_rows(rows)
-        self.assertEqual(self.compile("v2").returncode,0)
+        self.assertEqual(self.compile("v2","--previous",self.root/"v1").returncode,0)
         r=self.cli("diff",self.root/"v1",self.root/"v2");self.assertEqual(r.returncode,0,r.stderr)
         d=json.loads(r.stdout);self.assertTrue(d["spoken_changed"])
         self.assertEqual(d["changed"],[{"id":"P004","changed_fields":["text"]}])
