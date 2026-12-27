@@ -144,9 +144,9 @@ python3 -B -m unittest discover -s tests -v
 
 ### 受管边界
 
-同一固定入口经同版 qa_client.py 派发，文件名为兼容旧包保留。CLI 不接收卡号、授权范围、密钥、连接或账根。任务由受保护的 active.json 绑定已核契约、原号和顺序，切换任务仅更新受管数据。首件、批次、修订都要求完整原件、合同、原生授权、同 Run 已报领用和独立监督；不自动补领。当前仅支持已批准的本地中文 CustomVoice 逐槽契约，不外推到克隆或正片。无直接模型回落。
+同一固定入口经同版 qa_client.py 派发，文件名为兼容旧包保留。CLI 不接收卡号、授权范围、密钥、连接或账根。任务由受保护的 active.json 绑定已核契约、原号和顺序，切换任务仅更新受管数据。首件、批次、修订都要求完整原件、合同、原生授权、已报领用和工具内置进程监控。默认同 Run；仅原卡明确核准的未生成续办可核对受保护恢复记录和原领用回执，在本人新 Run 绑定一次。旧回执不能再次领用，不能作为新的生成权。当前仅支持已批准的本地中文 CustomVoice 逐槽契约，不外推到克隆或正片。无直接模型回落。
 
-出现 UNKNOWN 时执行 `-B -I scripts/audio.py receipt --operation 原号`，从当前任务持久记录取回原请求，并由受管桥核原 Job、同 Run 与 Guard 回执。回执只取证，不重发、不退还额度或清锁。若权限已撤或无终态，交监督人按原号留 UNKNOWN。recover 只核材料，不代替 receipt。
+出现 UNKNOWN 时执行 `-B -I scripts/audio.py receipt --operation 原号`，从当前任务持久记录取回原请求，并由受管桥核原 Job、同 Run 与 Guard 回执。回执只取证，不重发、不退还额度或清锁。若权限已撤或无终态，沿原卡保留 UNKNOWN 并核账。recover 只核材料，不代替 receipt。
 
 固定入口示例（参数均来自原卡，以下命令互相独立，不串行重放）。P 为 read_fanren_skill 返回的 python_executable，工作目录为其 directory。
 

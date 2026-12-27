@@ -1,6 +1,7 @@
 """Managed audio client. One protected selection per process."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import sqlite3
@@ -117,6 +118,22 @@ def check_terminal(reply):
     digest(reply["wav_sha256"])
 
 
+def continuation(n, op):
+    if n != 0 or not ACTIVE or not (HOME/"inputs"/"resume.json").is_file():
+        return None
+    raw = protected(HOME/"inputs"/"resume.json")
+    require(hashlib.sha256(raw).hexdigest()=="f06eae68bb55686bc0b3e0fdd498fc59e13bc9652a1111816d6bf8b45a3dc89e")
+    record = json.loads(raw)
+    require(record["operation"]==op and hashlib.sha256(protected(HOME/"work"/"0.claim")).hexdigest()==record["claim_sha"])
+    return record
+
+
+def pending(db, record, binding):
+    row, = db.execute("SELECT slot,operation,binding,wav,receipt FROM attempts").fetchall()
+    require(row[:2]==(0,record["operation"]) and row[3:]==(None,None))
+    require(hashlib.sha256(row[2].encode()).hexdigest()==record["binding"] and json.loads(row[2])==binding)
+
+
 def transact(db, request, n, recovery):
     op = request["operation"]
     if recovery:
@@ -136,16 +153,28 @@ def transact(db, request, n, recovery):
     # A committed pending row fences every subsequent operation, even after a crash.
     with db:
         db.execute("BEGIN IMMEDIATE")
-        rows = db.execute("SELECT slot,binding,wav FROM attempts ORDER BY slot").fetchall()
-        require([r[0] for r in rows] == list(range(n)) and all(r[2] for r in rows))
-        j = ITEMS[n]["prior"]
-        if j is not None:
-            old = json.loads(rows[j][1])["request"]["turns"][0]
-            new = request["turns"][0]
-            require(new["prior_sha256"] == rows[j][2] and
-                    new["contract_sha256"] == old["contract_sha256"])
-        db.execute("INSERT INTO attempts(slot,operation,binding) VALUES(?,?,?)",
-                   (n, op, json.dumps(binding)))
+        record = continuation(n,op)
+        if record:
+            pending(db,record,binding)
+            work = HOME/"work"
+            run = identifier(os.environ["MULTICA_TASK_ID"])
+            require(run != record["run"] and json.loads(protected(work/"resume.run"))==run)
+            # Exclusive, never removed, even on a lost reply.
+            with (work/"resume.dispatch").open("xb") as mark:
+                mark.write(run.encode())
+                mark.flush()
+                os.fsync(mark.fileno())
+        else:
+            rows = db.execute("SELECT slot,binding,wav FROM attempts ORDER BY slot").fetchall()
+            require([r[0] for r in rows] == list(range(n)) and all(r[2] for r in rows))
+            j = ITEMS[n]["prior"]
+            if j is not None:
+                old = json.loads(rows[j][1])["request"]["turns"][0]
+                new = request["turns"][0]
+                require(new["prior_sha256"] == rows[j][2] and
+                        new["contract_sha256"] == old["contract_sha256"])
+            db.execute("INSERT INTO attempts(slot,operation,binding) VALUES(?,?,?)",
+                       (n, op, json.dumps(binding)))
     current()
     pre = bridge("preflight", binding)
     require(pre["authorized"] is True and pre["supervised"] is True and pre["licensed"] is True
