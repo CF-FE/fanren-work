@@ -1,6 +1,6 @@
 # C001 韩立｜灵界·魔劫初期绘画素材卡
 
-v1 · 2026-12-21 · 凡人项目负责人维护。按[角色绘画素材契约](../contracts/character-art.md)整理。章段号依第十二篇固定包 v1，供定位；后文仅供对应镜头检索。外部章节只作文字线索，不取外部美术。已批准素材范围沿单集原卡。
+v1 · 2026-12-21 · 凡人项目负责人维护。按[角色绘画素材契约](https://github.com/CF-FE/workflow-by-multica/blob/main/projects/fanren-work/docs/contracts/character-art.md)整理。章段号依第十二篇固定包 v1，供定位；后文仅供对应镜头检索。外部章节只作文字线索，不取外部美术。已批准素材范围沿单集原卡。
 
 ## 常态与表演
 

@@ -1,5 +1,7 @@
 # 角色绘画素材契约
 
+> 本页已冻结。V3 新件在 [workflow-by-multica](https://github.com/CF-FE/workflow-by-multica/blob/main/projects/fanren-work/docs/contracts/character-art.md) 选版和维护。下文保留迁移时的条款和链接。[迁移前原文](https://github.com/CF-FE/fanren-work/blob/039d5d398a081d7e57d132297b966c781fc1e530/docs/contracts/character-art.md)仅供核对，在途件按原卡指定提交或附件执行。
+
 v1.2 · 2026-12-23 · 凡人项目负责人维护
 
 **首次画到可辨认的新角色，先查描述，整理成可追溯的绘画素材卡，再确定该角色的具体画法。** 人物、妖兽、器灵和有独立身份的化身均适用。复用已有角色时读原卡，只补新时期、新形态、伤势或装备变化。无名群像按阵营留共用特征，剧情需要单独辨认时再立卡。

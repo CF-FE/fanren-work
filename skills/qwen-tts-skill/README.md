@@ -1,6 +1,6 @@
 # Qwen 引擎与回程参考
 
-仅供已有 Qwen 技术链路查阅。停令继续有效。按原卡定版和实际环境核权，拆卡不改变 Guard 原绑定、领用或回程。仅在[单集音频](../fanren-audio/SKILL.md)需要 Qwen 技术能力时展开对应章节。字幕交接按[字幕入口](../fanren-subtitle/SKILL.md)办理。
+仅供已有 Qwen 技术链路查阅。停令继续有效。按原卡定版和实际环境核权，拆卡不改变 Guard 原绑定、领用或回程。仅在[单集音频](https://github.com/CF-FE/workflow-by-multica/blob/main/projects/fanren-work/skills/fanren-audio/SKILL.md)需要 Qwen 技术能力时展开对应章节。字幕交接按[字幕入口](https://github.com/CF-FE/workflow-by-multica/blob/main/projects/fanren-work/skills/fanren-subtitle/SKILL.md)办理。
 
 ## 声线资产
 
@@ -14,7 +14,7 @@
 
 ## 受管生产写入
 
-领用、首录、返工及采用分别核权。跨岗收到 NATIVE-HANDOFF/1，仅原卡承办岗在 Win 本机 Run 用 continuation --delegated，重验父领用、同版槽位、原调度与 GPU 窗口。样板、隔离验收及 SSH 都不授录音权。权重拒读停该步，禁止转交令牌、提权直调或复制模型。断连沿原号核 Guard、Job、文件及原帖。样板核原签认、协调员交接和装配索引。原号交负责人具名核收。旧单仅查[现存证据](https://github.com/CF-FE/multica-4-dot/blob/main/authorization/docs/windows-audio.md)，不还原脚本或重生成。
+领用、首录、返工及采用分别核权。跨岗收到 NATIVE-HANDOFF/1，仅原卡承办岗在 Win 本机 Run 用 continuation --delegated，重验父领用、同版槽位、原调度与 GPU 窗口。样板、隔离验收及 SSH 都不授录音权。权重拒读停该步，禁止转交令牌、提权直调或复制模型。断连沿原号核 Guard、Job、文件及原帖。样板核原签认、协调员交接和装配索引。原号交负责人具名核收。旧单仅查[现存证据](https://github.com/CF-FE/workflow-by-multica/blob/main/authorization/docs/windows-audio.md)，不还原脚本或重生成。
 
 ## 按用途核对证据
 

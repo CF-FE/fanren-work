@@ -1,5 +1,7 @@
 # 凡人项目字幕制作交付契约
 
+> 本页已冻结。V3 新件在 [workflow-by-multica](https://github.com/CF-FE/workflow-by-multica/blob/main/projects/fanren-work/docs/contracts/subtitle.md) 选版和维护。下文保留迁移时的条款和链接。[迁移前原文](https://github.com/CF-FE/fanren-work/blob/039d5d398a081d7e57d132297b966c781fc1e530/docs/contracts/subtitle.md)仅供核对，在途件按原卡指定提交或附件执行。
+
 **v1.1 · 2026-12-23 · 凡人项目负责人维护**　供单集负责人委派中文字幕、字幕岗交件、质量岗复核和单集装配使用。仅在原 Issue 明确采用后适用于该件。选段须标起止范围，不能当作整集交付。
 
 沿用[通用交付契约 v1](https://github.com/CF-FE/multica-4-dot/blob/4905618aeb8d79e4b9f1beeaa496873cf2f74b5e/docs/v3/contracts/delivery.md)（文件 SHA-256 为 `b6119ce23f04650b52176704e40ff2d347c171b95cb4555cc95becbb0f9285bb`）。本页补充字幕要求。委派方固定本页的提交与路径，或在原卡附定版文件及摘要。引用的项目规范随该提交固定，采用附件时一并标明适用来源版本。无需逐卡重列通用条款。

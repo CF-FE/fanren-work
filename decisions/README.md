@@ -114,7 +114,7 @@ python -m decision_service.project_rules --config "$RUN_BINDING" --checkpoint "$
 
 ### 语速执行票原 SSH 桥接入
 
-Mac 仅保留 [SSH 转发](../scripts/audio_speed_bridge.py)和原生调度核对。两端保留各自私有配置、同一份 [槽位契约](../scripts/audio_speed_slots.py) 与原传输模块 rerecord_authority.py（SHA-256 `45901b3b7899c106d1848cf9b2056e67c1b7f2f54c369ee13e206f6d311e7ec7`）。Mac 固定原 ssh_host、launcher、win_python、win_entry 和原生调度绑定，凭据留在本机。不要用本仓 Mac 文件覆盖 Windows 同名入口。Win 唯一实现由 [受管语音桥](https://github.com/CF-FE/multica-4-dot/tree/main/deployment/fanren-audio/release/win) 发布，详见[宿主分工](../docs/audio-episode-binding.md)。
+Mac 仅保留 [SSH 转发](../scripts/audio_speed_bridge.py)和原生调度核对。两端保留各自私有配置、同一份 [槽位契约](../scripts/audio_speed_slots.py) 与原传输模块 rerecord_authority.py（SHA-256 `45901b3b7899c106d1848cf9b2056e67c1b7f2f54c369ee13e206f6d311e7ec7`）。Mac 固定原 ssh_host、launcher、win_python、win_entry 和原生调度绑定，凭据留在本机。不要用本仓 Mac 文件覆盖 Windows 同名入口。该次 Windows 发布见[固定版本](https://github.com/CF-FE/multica-4-dot/tree/ddda1ca4d5828893203d5039815db302144d711f/deployment/fanren-audio/release/win)，详见[原宿主分工](../docs/audio-episode-binding.md)。V3 新件按[配音岗受管入口](https://github.com/CF-FE/workflow-by-multica/blob/main/deployment/fanren-audio/host416.md)核验。
 
 原调度者在**既有正式交窗回执**末尾追加 `FANREN-GPU-WINDOW-V1` 与以下 JSON 对象（占位替换成实际值，原正文保留，不使用 Markdown 代码围栏）。原生回执 UUID 即 `window_id`，`run_id` 取已启动的获窗执行 Run。起初仅有预约时沿原排程留预约，待实际 Run 身份可读且通过准入后签正式短窗。
 

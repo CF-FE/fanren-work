@@ -20,7 +20,7 @@
 
 ## 一、从定稿写出可画的一幕
 
-新单集按原卡固定的[封面契约](../../../docs/contracts/cover.md)交办。首次画到需要辨认的角色，先按[角色绘画素材契约](../../../docs/contracts/character-art.md)查源建卡。已有角色按故事时点复用同阶段人物图，简报只补本镜变化。仅换字跳过选镜和建卡，按原约定复核受影响部分。
+新单集按原卡固定的[封面契约](https://github.com/CF-FE/workflow-by-multica/blob/main/projects/fanren-work/docs/contracts/cover.md)交办。首次画到需要辨认的角色，先按[角色绘画素材契约](https://github.com/CF-FE/workflow-by-multica/blob/main/projects/fanren-work/docs/contracts/character-art.md)查源建卡。已有角色按故事时点复用同阶段人物图，简报只补本镜变化。仅换字跳过选镜和建卡，按原约定复核受影响部分。
 
 开工先核原卡、稳定集号、定稿集名、两行各七字的回目、冻结台本版本及话轮、对应原文章段、展示尺寸和交付用途。确认现场有哪些角色，处于哪一时期或形态，道具归谁，已经发生了什么。传闻、计划、回忆和未揭开的结果各守原有时点。
 

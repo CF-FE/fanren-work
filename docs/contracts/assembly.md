@@ -1,5 +1,7 @@
 # 凡人项目单集装配交付契约
 
+> 本页已冻结。V3 新件在 [workflow-by-multica](https://github.com/CF-FE/workflow-by-multica/blob/main/projects/fanren-work/docs/contracts/assembly.md) 选版和维护。下文保留迁移时的条款和链接。[迁移前原文](https://github.com/CF-FE/fanren-work/blob/039d5d398a081d7e57d132297b966c781fc1e530/docs/contracts/assembly.md)仅供核对，在途件按原卡指定提交或附件执行。
+
 **v1 · 2026-12-23 · 凡人项目负责人维护**　沿用[通用交付契约 v1](https://github.com/CF-FE/multica-4-dot/blob/4905618aeb8d79e4b9f1beeaa496873cf2f74b5e/docs/v3/contracts/delivery.md)。原卡固定本页及[装配 Skill](../../skills/fanren-assembly/SKILL.md)的提交和路径，或提供同版附件与摘要。适用于整集装配、换件和恢复核验。
 
 ## 父级选版，装配岗接件
