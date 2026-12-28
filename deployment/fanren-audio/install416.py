@@ -20,7 +20,7 @@ PINS = {
     "managed_voice.py":"74f35348b11df77da0b5ca7da1c3a0d9a6bce712fa1f8facf1bbeebf5011d895",
     "guard_writer.py":"5481113ae6f343baacbb023659a91c2644d3ee43485bb3cf0b8fa24e10d23b02",
     "job_observer.py":"57d1b180edb9ea7a263f1b478683947f0aca5290affbaa108d07b15a25236808",
-    "qa_contract.py":"eacd5fe3a9d1aa522c9fce5d613879f226fc091925b2deec653a2b030cc86fb7",
+    "qa_contract.py":"de5fb2da0c381ba971fe4ad7d3b3760292ad7d221f85e0d5ad0f0b8d8885fdb1",
 }
 
 

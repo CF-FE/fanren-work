@@ -226,11 +226,20 @@ def run(spec, invoke):
     thread.start()
     try:
         h.await_monitor(spec)
-        return invoke()
-    except BaseException:
-        st.once(ROOT/(spec.key["execution"]+".stop"),spec.key)
-        raise
-    finally:
-        thread.join()
+        result = invoke()
+    except BaseException as primary:
+        # A client failure requests the stop. The resulting monitor veto must
+        # not replace that exception. Keep independent supervisor failures too.
+        try:
+            st.once(ROOT/(spec.key["execution"]+".stop"),spec.key)
+        except BaseException as stop_error:
+            primary.stop_error = type(stop_error).__name__
+        finally:
+            thread.join()
         if errors:
-            raise errors[0]
+            primary.monitor_error = type(errors[0]).__name__
+        raise
+    thread.join()
+    if errors:
+        raise errors[0]
+    return result

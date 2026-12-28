@@ -527,7 +527,29 @@ def verify(script_path, manifest_path, output_dir, mp3_sha256, max_seconds=MAX_S
 # Installed by the reviewed host release only. No user-selected executable,
 # environment fallback or authorization in a material manifest.
 CLIENT = (str(Path(__file__).resolve().with_name("qa_client.py")),
-          "eacd5fe3a9d1aa522c9fce5d613879f226fc091925b2deec653a2b030cc86fb7")
+          "de5fb2da0c381ba971fe4ad7d3b3760292ad7d221f85e0d5ad0f0b8d8885fdb1")
+
+class ClientStopped(ValueError):
+    """Only bounded diagnostic fields from the pinned client are reportable."""
+
+    def __init__(self, operation, code, diagnostic):
+        super().__init__("STOP UNKNOWN: reconcile original operation "+operation+"; do not retry")
+        self.client = {"exit": code}
+        if not isinstance(diagnostic, dict):
+            return
+        kind = diagnostic.get("error")
+        if kind in ("PermissionError", "ValueError", "KeyError", "TypeError", "OSError",
+                    "OperationalError", "IntegrityError", "DatabaseError", "JSONDecodeError",
+                    "TimeoutExpired", "CalledProcessError", "FileNotFoundError", "KeyboardInterrupt"):
+            self.client["error"] = kind
+        lines = diagnostic.get("lines")
+        if isinstance(lines, list) and all(type(n) is int and 0 < n < 10000 for n in lines):
+            self.client["lines"] = lines[-4:]
+        for key in ("sqlite_errorcode", "winerror", "returncode"):
+            value = diagnostic.get(key)
+            if type(value) is int and -(2**31) <= value < 2**32:
+                self.client[key] = value
+
 
 def invoke_client(request, recovery=False):
     exe,pin = CLIENT
@@ -538,11 +560,14 @@ def invoke_client(request, recovery=False):
     try:
         raw = subprocess.run(cmd,input=json.dumps(request).encode(),stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL,timeout=1800)
-        reply = json.loads(raw.stdout)
+        try:
+            reply = json.loads(raw.stdout)
+        except (ValueError, UnicodeError):
+            raise ClientStopped(request["operation"], raw.returncode, {"error": "JSONDecodeError"}) from None
         if raw.returncode and reply.get("state")=="disabled":
             raise PermissionError("disabled")
         if raw.returncode:
-            fail("unknown")
+            raise ClientStopped(request["operation"], raw.returncode, reply.get("diagnostic"))
         if recovery:
             if (reply["state"]!="evidence_only" or reply["retry_permitted"] is not False
                     or reply["operation"]!=request["operation"]):
@@ -554,10 +579,13 @@ def invoke_client(request, recovery=False):
             if echoed!=request or reply["state"]!="returned" or reply["pending"] is not False:
                 fail("wrong response")
         receipt = require_text(reply["receipt_ref"],"original receipt")
-    except PermissionError:
+    except ClientStopped:
         raise
-    except (OSError,ValueError,KeyError,IndexError,TypeError,AttributeError,subprocess.SubprocessError,KeyboardInterrupt):
-        fail("STOP UNKNOWN: reconcile original operation "+request["operation"]+"; do not retry")
+    except (OSError,ValueError,KeyError,IndexError,TypeError,AttributeError,subprocess.SubprocessError,KeyboardInterrupt) as exc:
+        if isinstance(exc, PermissionError) and exc.args == ("disabled",):
+            raise
+        raise ClientStopped(request["operation"], getattr(exc, "returncode", None),
+                            {"error": type(exc).__name__, "winerror": getattr(exc,"winerror",None)}) from None
     return reply if recovery else dict(result="receipt_only",operation=request["operation"],
                                         receipt_ref=receipt,production_authorized=False)
 

@@ -79,7 +79,12 @@ def execute(args):
         if state["stopped"] or (not carry and (state["unresolved"] or state["attempts"]!=n or
                                                 (h.ROOT/f"{n}.claim").exists())):
             return dict(state="reconcile", slot=n, generated=False, retry_permitted=False)
-        return produce(h,claim416,audio,dry=args.action=="status")
+        op = b.qa.identifier(b.SELECTION["operation"])
+        try:
+            return produce(h,claim416,audio,dry=args.action=="status")
+        except Exception as exc:
+            exc.station_operation = op
+            raise
     import delivery
     inputs = h.HOME/"inputs"
     accepted = []
@@ -114,7 +119,13 @@ def main():
             if Path(trace.tb_frame.f_code.co_filename).parent in (HERE, ROOT/"program"):
                 steps.append(trace.tb_frame.f_code.co_name+"@"+str(trace.tb_lineno))
             trace=trace.tb_next
-        print(json.dumps(dict(state="stopped", retry_permitted=False, error=type(exc).__name__, stages=steps[-5:])))
+        report = dict(state="stopped", retry_permitted=False, error=type(exc).__name__, stages=steps[-5:])
+        if hasattr(exc, "station_operation"):
+            report["operation"] = exc.station_operation
+        for key in ("client", "monitor_error", "stop_error"):
+            if hasattr(exc, key):
+                report[key] = getattr(exc, key)
+        print(json.dumps(report))
         return 1
 
 

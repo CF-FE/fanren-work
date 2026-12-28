@@ -263,6 +263,19 @@ def main():
 if __name__ == "__main__":
     try:
         print(json.dumps(main()))
-    except (Exception, KeyboardInterrupt):
-        print(json.dumps(dict(state="disabled" if RELEASE is None else "STOP UNKNOWN", pending=True)))
+    except (Exception, KeyboardInterrupt) as exc:
+        # No stderr, command line, environment, request or exception message crosses the boundary.
+        trace = exc.__traceback__
+        lines = []
+        while trace:
+            if trace.tb_frame.f_code.co_filename == __file__:
+                lines.append(trace.tb_lineno)
+            trace = trace.tb_next
+        diagnostic = dict(error=type(exc).__name__, lines=lines[-4:])
+        for name in ("sqlite_errorcode", "returncode", "winerror"):
+            value = getattr(exc, name, None)
+            if type(value) is int:
+                diagnostic[name] = value
+        print(json.dumps(dict(state="disabled" if RELEASE is None else "STOP UNKNOWN",
+                              pending=True, diagnostic=diagnostic)))
         sys.exit(1)
