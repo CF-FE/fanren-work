@@ -80,7 +80,7 @@ class Integration(unittest.TestCase):
                 variant="v2" if n==2 else "v1", prior=1 if n==2 else None,
                 command=("first","batch","revise")[n],direction="fixture",
                 action="recording.rework" if n==2 else "recording.produce"))
-        profile = dict(scope=scope,lead=str(uuid.uuid4()),items=items,deadline=2100000000,
+        profile = dict(usage="qa-only",scope=scope,lead=str(uuid.uuid4()),items=items,deadline=2100000000,
                        plan=sha(self.acceptance),script=hashlib.sha256(label.encode()).hexdigest())
         home = self.root/"tasks"/scope["issue"]
         (home/"work").mkdir(parents=True)
@@ -168,6 +168,28 @@ class Integration(unittest.TestCase):
         self.assertNotEqual(subprocess.run(self.stage, stderr=subprocess.DEVNULL).returncode, 0)
         self.assertFalse((self.root/"calls").exists())
         self.assertEqual(sha(self.client), sha(ROOT/"qa_client.py"))
+
+    def test_forked_revision_prevents_call(self):
+        self.bind_fixture()
+        path=self.a/"contract.json"
+        profile=json.loads(path.read_bytes())
+        profile["items"].append(dict(profile["items"][-1],variant="v3"))
+        profile["scope"]["max_total"]=4
+        path.write_text(json.dumps(profile))
+        anchor=self.a/"anchor"
+        anchor.write_text(json.dumps(dict(json.loads(anchor.read_bytes()),contract=sha(path))))
+        self.select(self.a,0)
+        with self.assertRaises(ValueError):
+            self.send(0)
+        self.assertFalse((self.root/"calls").exists())
+
+    def test_monitor_stop_alone_prevents_call(self):
+        self.bind_fixture()
+        (self.a/"work/monitor").mkdir()
+        (self.a/"work/monitor/STOP").touch()
+        with self.assertRaises((PermissionError,ValueError)):
+            self.send(0)
+        self.assertFalse((self.root/"calls").exists())
 
     def test_limit_and_prior(self):
         self.bind_fixture()

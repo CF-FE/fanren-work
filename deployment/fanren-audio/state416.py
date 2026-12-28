@@ -111,7 +111,7 @@ def initialize(home):
         if os.name != "nt":
             base.mkdir(mode=0o700,exist_ok=part=="inputs")
         need(not any(plain(base).iterdir()) or part=="inputs")
-    (home/"work/monitor").mkdir(mode=0o700)
+    (home/"work/monitor").mkdir(mode=0o777 if os.name=="nt" else 0o700)
     path = dbpath(home)
     path.touch(mode=0o600,exist_ok=False)
     with closing(sqlite3.connect(path.as_uri()+"?mode=rw",uri=True)) as db:
@@ -152,13 +152,54 @@ def verify(home):
         need(db.execute("PRAGMA quick_check").fetchall() == [("ok",)])
         need(db.execute("SELECT issue FROM gate").fetchall() == [(ISSUE,)])
         need(db.execute("SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name IN ('retain','immutable')").fetchone() == (2,))
-        rows = db.execute("SELECT slot,operation,wav FROM attempts ORDER BY slot").fetchall()
+        rows = db.execute("SELECT slot,operation,wav,binding,receipt FROM attempts ORDER BY slot").fetchall()
         need([r[0] for r in rows] == list(range(len(rows))) and len(rows)<=LIMIT)
     return dict(issue=ISSUE, attempts=len(rows), used_confirmed=sum(bool(x[2]) for x in rows),
-                business_accepted=False,
-                stopped=stopped(home),
-                unresolved=any(not wav or not (home/"work/monitor"/f"{n}.process").is_file()
-                               or (home/"work/monitor"/(op+".unknown")).exists() for n,op,wav in rows))
+                business_accepted=False, stopped=stopped(home),
+                unresolved=any(not complete(home,*row) for row in rows))
+
+
+def digest(value):
+    return sha256(json.dumps(value,sort_keys=True,ensure_ascii=False,
+                             separators=(",",":"),allow_nan=False).encode()).hexdigest()
+
+
+def result(home,n,op,wav,raw,receipt):
+    """Check one original terminal against the Guard result and client row."""
+    folder=home/"work"
+    need(wav and receipt and not os.path.lexists(folder/(op+".stop"))
+         and not os.path.lexists(folder/"monitor"/(op+".unknown")))
+    proof=read(folder/"monitor"/str(n)/"terminal")
+    final=read(folder/str(n)/"final")
+    binding=json.loads(raw)
+    key=proof["identity"]
+    need(key["execution"]==binding["request"]["operation"]==op and
+         all(key[k]==binding[k] for k in ("run","job","supervisor","subject_sha256","expires")))
+    for item in (proof,final):
+        need(item["supervisor_final"] is True and item["pending"] is False and
+             type(item["calls"]) is int and item["calls"]==1 and
+             type(item["processes_after"]) is int and item["processes_after"]==0 and
+             item["wav_sha256"]==wav)
+    need(type(proof["exit"]) is int and proof["exit"]==0 and proof["request_sha256"]==digest(binding))
+    need(final["binding"]==binding and final["receipt_ref"]==receipt and
+         final["state"]=="writer_returned" and final["used"] is True)
+    return dict(identity=key,execution=op,wav_sha256=wav,receipt_ref=receipt,final=digest(final),
+                request=binding["request"])
+
+
+def complete(home,*row):
+    try:
+        result(home,*row)
+        return True
+    except (FileNotFoundError,PermissionError,KeyError,ValueError,TypeError):
+        return False
+
+
+def verified_result(home,n):
+    with closing(database(home)) as db:
+        row=db.execute("SELECT operation,wav,binding,receipt FROM attempts WHERE slot=?",(n,)).fetchone()
+    need(row)
+    return result(home,n,*row)
 
 
 def once(path, value):
@@ -192,16 +233,6 @@ def reserve(home,n,key):
         save(home/"work/monitor"/f"{n}.intent",key)
 
 
-def pulse(path,key,until):
-    tmp = path.with_suffix(".writing")
-    save(tmp,dict(identity=key,at=time.time(),until=until))
-    tmp.replace(path)
-
-
-def alive(path,key):
-    row = read(path)
-    need(row["identity"]==key and 0 <= time.time()-row["at"] < 4 and 0 < row["until"]-time.monotonic() <= 4)
-
 def accepted(home,n,*,evidence=False):
     record=validate_acceptance(home,n,read(home/"inputs"/f"{n}.accepted.json"))
     # A seal may preempt publication while waiting for the ledger lock.
@@ -212,16 +243,10 @@ def accepted(home,n,*,evidence=False):
 
 
 def validate_acceptance(home,n,record):
-    process = read(home/"work/monitor"/f"{n}.process")
-    final = read(home/"work"/str(n)/"final")
-    encoded = json.dumps(final,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()
-    process["final"] = sha256(encoded).hexdigest()
-    need(record["identity"]==process["identity"] and record["wav_sha256"]==process["wav_sha256"]
-         and record["final"]==process["final"] and record["issue"]==ISSUE
-         and record["execution"]==process["execution"]==final["binding"]["request"]["operation"] and record["decision"]=="accepted"
-         and process["processes_after"]==0 and process["business_accepted"] is False)
-    need(record["receipt_verified"] is True and record["artifact_verified"] is True
-         and record["receipt_ref"]==final["receipt_ref"] and record["wav_sha256"]==final["wav_sha256"])
+    process = verified_result(home,n)
+    need(record["issue"]==ISSUE and record["decision"]=="accepted" and
+         all(record[k]==v for k,v in process.items() if k!="request"))
+    need(record["receipt_verified"] is True and record["artifact_verified"] is True)
     refs = [str(uuid.UUID(record[k])) for k in ("receipt_review","artifact_review","acceptance")]
     need(len(set(refs))==3 and all(uuid.UUID(ref).int for ref in refs))
     return process

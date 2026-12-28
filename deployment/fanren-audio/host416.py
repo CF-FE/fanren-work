@@ -4,7 +4,6 @@ import os
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
-import subprocess
 import sys
 import time
 import threading
@@ -31,7 +30,7 @@ def installation(role):
     need(cfg["workspace"]==S["workspace"] and cfg["project"]==S["project"] and cfg["supervisor"] not in (S["agent"],S["reviewer"]))
     b.qa.identifier(cfg["supervisor"])
     for name in ("cert.pem","endpoint.json","guard_writer.py","managed_voice.py","job_observer.py",
-                 "qa_contract.py","state416.py","trusted_take.py","acl416.ps1","runtime_local.py","quant_factory.py"):
+                 "qa_contract.py","state416.py","trusted_take.py","monitor.py","acl416.ps1","runtime_local.py","quant_factory.py"):
         b.checked(b.HERE/name,b.qa.digest(cfg["pins"][name]))
     need(Path(cfg["launcher"])==b.INT4)
     for name in ("interpreter","launcher","bridge_python"):
@@ -58,6 +57,7 @@ def load(op, cfg,*,evidence=False):
     item = st.read(HOME/"inputs"/"content.json",b.INPUT)["items"][n]["input"]
     script = st.read(HOME/"inputs"/"script.json",b.qa.SCRIPT)
     plan = st.read(HOME/"inputs"/"plan.json",b.qa.PLAN)
+    need([t["id"] for t in script["turns"]]==[it["turn_id"] for it in b.qa.ITEMS if it["prior"] is None])
     source, = [t for t in script["turns"] if t["id"]==item["turn"]]
     need(script["episode_id"]==b.qa.PROFILE["episode"] and script["script_version"]==b.qa.PROFILE["version"]
          and script["production_authorized"] is False and plan["execution_permitted"] is False
@@ -76,6 +76,16 @@ def load(op, cfg,*,evidence=False):
     slot, = [r for r in m["slots"] if r["turn_id"]==item["turn"]]
     need(slot["contract_sha256"]==row["sha256"] and slot["voice_version"]==item["preset_candidate"]
          and slot["character_id"]==item["character_id"] and slot["text_sha256"]==item["text_sha256"])
+    if DEPLOYMENT:
+        # The first manifest is the frozen contract map for the entire delivery.
+        first = m
+        if n:
+            original=st.accepted(HOME,0,evidence=evidence)
+            first=st.read(HOME/"inputs"/("ready-"+original["execution"])/"manifest.json",
+                          original["request"]["manifest_sha256"])
+        need(len(first["slots"])==len(script["turns"]) and
+             {r["turn_id"] for r in first["slots"]}=={t["id"] for t in script["turns"]})
+        check_contract(first,slot)
     prior = None
     j = b.qa.ITEMS[n]["prior"]
     if j is not None:
@@ -125,8 +135,13 @@ def load(op, cfg,*,evidence=False):
     return spec
 
 
+def check_contract(first,slot):
+    initial, = [r for r in first["slots"] if r["turn_id"]==slot["turn_id"]]
+    need(all(slot[k]==initial[k] for k in ("contract_sha256","voice_version","character_id","text_sha256")))
+
+
 def active_run(ticket,claim,op):
-    # Retain the original claim identity across an explicitly approved continuation.
+    # Only the original Run can use the claim.
     need("run" not in ticket)
     mark = ROOT/f"{ticket['slot']}.claim"
     run = os.environ.get("MULTICA_TASK_ID")
@@ -135,12 +150,6 @@ def active_run(ticket,claim,op):
         key = item["identity"]
         need(item["subject"]==claim and key["execution"]==op and key["job"]==ticket["job"])
         need(item["claim"]==b.guard.operation("recording.claim",claim,S["project"]))
-        if DEPLOYMENT and (record:=b.qa.continuation(ticket["slot"],op)):
-            need(key["run"]==record["run"] and key["job"]==record["job"] and item["claim"]==record["claim"])
-            need(run and run not in (key["run"],record["prior_run"]) and os.environ.get("MULTICA_AGENT_ID")==S["agent"])
-            if (ROOT/"resume.run").exists():
-                need(st.read(ROOT/"resume.run")==run)
-            return run
         need(run is None or key["run"]==run)
         return key["run"]
     need(run and os.environ.get("MULTICA_AGENT_ID")==S["agent"])
@@ -213,27 +222,11 @@ def confirm_claim(spec,evidence=False):
     if not evidence:
         need(receipt["refs"]==[rule["review_ref"]["id"]] and receipt["remaining"]==0)
     expected=actor["task"]
-    if DEPLOYMENT and (record:=b.qa.continuation(spec.n,spec.key["execution"])):
-        need(op==record["claim"] and spec.key["job"]==record["job"] and expected!=record["run"])
-        expected=record["run"]
     need(receipt["task"]==expected and receipt["scope"]==rule["id"]
          and receipt["decision"]==rule["decision_id"] and receipt["action"]==action
          and receipt["execution"]==op and receipt["status"]=="writer_returned" and b.used(receipt["used"]))
 
     return b.guard.__dict__,actor
-
-
-def continue_pending(record):
-    cfg=installation("writer")
-    spec=load(record["operation"],cfg)
-    need(spec.n==0 and spec.key["job"]==record["job"] and not spec.work.exists())
-    need(not any((ROOT/name).exists() for name in ("resume.run","resume.dispatch",record["operation"]+".stop")))
-    need(not any(OWNER.iterdir()))
-    with st.closing(st.database(HOME)) as db:
-        raw = b.qa.pending(db,record,{k:spec.binding[k] for k in ("scope","request","direction","action")})
-        need(spec.binding==dict(b.qa.original(raw,record),run=spec.key["run"]))
-    need(lookup(spec)=="eligible")
-    return spec
 
 
 def lookup(spec, evidence=False):
@@ -278,17 +271,6 @@ def wait(path, check, seconds=20):
         need(time.monotonic()<until)
         time.sleep(.05)
     return st.read(path)
-
-
-def await_monitor(spec):
-    deadline=time.monotonic()+25
-    while time.monotonic()<deadline:
-        b.qa.current()
-        if (OWNER/"live").exists() and st.read(OWNER/"live")["identity"]==spec.key:
-            st.alive(OWNER/"live",spec.key)
-            return
-        time.sleep(.1)
-    raise TimeoutError("watch not available")
 
 
 class WriterMonitor:
@@ -336,9 +318,6 @@ class Host:
         if not evidence:
             for i in range(s.n):
                 st.accepted(HOME,i)
-            if b.qa.continuation(s.n,op):
-                need(st.read(ROOT/"resume.run")==k["run"] and (ROOT/"resume.dispatch").read_text()==k["run"])
-            await_monitor(s)
             self.live(k)
         t = dict(workspace_id=S["workspace"],project_id=S["project"],issue_id=S["issue"],
                  grant_id=s.claim["grant_id"],run_id=k["run"],job_id=k["job"],execution_permitted=True)
@@ -348,9 +327,11 @@ class Host:
 
     def live(self,key):
         b.qa.current()
-        need(key==self.spec.key and time.time()<key["expires"] and not (OWNER/"STOP").exists()
+        need(all(key.get(k) for k in ("execution","job","run","supervisor","subject_sha256","expires"))
+             and key["supervisor"]!=S["agent"] and key==self.spec.key and time.time()<key["expires"]
+             and not (OWNER/"STOP").exists()
              and not (ROOT/"STOP").exists() and not (HOME/"inputs"/"REVOKED").exists())
-        st.alive(OWNER/"live",key)
+        need(not (ROOT/(key["execution"]+".stop")).exists())
         return True
 
     def current(self,key):
@@ -360,10 +341,6 @@ class Host:
 
     def available(self,key):
         return self.live(key) and lookup(self.spec)=="eligible" and not self.spec.work.exists()
-
-    def confirm_parent(self,key):
-        need(self.live(key))
-        return confirm_claim(self.spec)
 
     def acknowledged(self,prior):
         ack = st.accepted(HOME,b.qa.parse(prior["binding"]["request"]))
@@ -376,7 +353,7 @@ class Host:
         return True
 
     def worker_binding(self):
-        key = st.read(OWNER/"live")["identity"]
+        key = st.read(OWNER/f"{b.SELECTION['slot']}.intent")
         s = self.spec = load(key["execution"],self.cfg)
         self.live(key)
         st.save(s.work/"child",dict(pid=os.getpid(),identity=key))
@@ -387,68 +364,35 @@ class Host:
     def admitted(self,key):
         return self.live(key) and st.read(self.spec.owner/"admit")==dict(identity=key,pid=os.getpid())
 
+    def save_final(self,key,result):
+        need(self.live(key) and result["binding"]==self.spec.binding)
+        st.save(self.spec.work/"final",result)
+
     def terminal(self,key):
         need(key==self.spec.key)
-        return wait(self.spec.owner/"terminal",lambda:self.live(key))
+        return st.read(self.spec.owner/"terminal")
 
     def stop_and_reconcile(self,op):
         if op and hasattr(self,"spec"):
             st.once(self.spec.work.parent/(op+".stop"),self.spec.key)
             reconcile(self.spec)
 
+    def execution(self):
+        import monitor
+        return monitor.execution(self)
+
+    def wait_child(self,poller):
+        return wait(self.spec.work/"child",lambda:(self.live(self.spec.key),poller.check()))
+
     def supervise(self,cmd,env,cwd,output,dirs,nvml,wall,limit,stop,label):
-        import _winapi
-        import trusted_take as win
+        import monitor
         s = self.spec
         need(cmd==self.cmd and cwd==b.HERE and output==s.work/s.unit["source_slot"]["id"]
              and dirs==[output] and stop==output/"stop.txt" and wall==b.voice.WALL_SECONDS
              and limit==b.voice.PRIVATE_LIMIT and label=="qwen")
         self.current(s.key)
-        # Share the existing console. CREATE_NO_WINDOW adds conhost to this private Job.
         st.acl("writer")
-        process,thread,pid,tid = _winapi.CreateProcess(cmd[0],subprocess.list2cmdline(cmd),
-            None,None,False,0x00000004,env,str(cwd),subprocess.STARTUPINFO())
-        resumed = False
-        monitor=WriterMonitor(s)
-        try:
-            poll=threading.Thread(target=monitor.run,daemon=True)
-            poll.start()
-            stage = dict(identity=s.key,pid=pid,thread=tid,parent=os.getpid(),
-                         created=win.inspect_process(process)["created"],cmd=cmd)
-            st.save(s.work/"suspended",stage)
-            need(wait(s.owner/"permit",lambda:self.live(s.key))==stage)
-            self.current(s.key)
-            need(win.kernel("ResumeThread",win.D,win.H)(thread)==1)
-            resumed = True
-            deadline = time.monotonic()+wall
-            count = 0
-            while True:
-                start = time.monotonic()
-                self.live(s.key)
-                monitor.check()
-                sample = self.controls.observe(nvml,watch_dirs=(output,))
-                count += 1
-                need(not self.controls.resource_stop_reasons(sample) and not stop.exists()
-                     and time.monotonic()<deadline)
-                done = _winapi.WaitForSingleObject(process,80)
-                need(time.monotonic()-start<.25)
-                if done==0:
-                    break
-                need(done==258)
-            monitor.closed.set()
-            poll.join(15)
-            need(not poll.is_alive())
-            monitor.check()
-            terminal = wait(s.owner/"exit",lambda:self.live(s.key))
-            return dict(terminal,samples=count)
-        finally:
-            monitor.closed.set()
-            try:
-                if not resumed:
-                    _winapi.TerminateProcess(process,1)
-            finally:
-                _winapi.CloseHandle(thread)
-                _winapi.CloseHandle(process)
+        return monitor.supervise(self,WriterMonitor(s),cmd,env,cwd,output,nvml,wall,limit,stop,label)
 
 
 def reconcile(spec):

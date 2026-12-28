@@ -284,16 +284,9 @@ class Job:
         grant, = [r for r in rules if r["action"] == "recording.claim" and execution in r["executions"]]
         receipt = guard["request"](token, dict(task=actor["task"], scope=grant["id"], mode="receipt",
                                                execution=execution))
-        expected_task=actor["task"]
-        if self.ticket.get("previous_claim") is not None:
-            import t001_carry as old
-            require(self.ticket["previous_claim"]==old.LINK and self.ticket["run_id"]==actor["task"]
-                    and old.target(self.ticket) and slot==old.SLOT and self.operation=="recording.produce",
-                    "different retained claim")
-            old.check_parent(receipt,actor["task"])
-            expected_task=old.RUN
+        require(self.ticket.get("previous_claim") is None, "historical claim not accepted")
         require(receipt["status"] == "writer_returned" and receipt["execution"] == execution
-                and receipt["scope"] == grant["id"] and receipt["task"] == expected_task
+                and receipt["scope"] == grant["id"] and receipt["task"] == actor["task"]
                 and receipt["action"] == "recording.claim" and receipt["decision"] == grant["decision_id"],
                 "unconfirmed parent claim")
         return guard, actor

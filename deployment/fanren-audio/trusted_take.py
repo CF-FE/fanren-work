@@ -1,13 +1,13 @@
-"""Windows handle checks shared by the writer and its T001 supervisor."""
+"""Windows process and Job handles for the audio launcher."""
 import ctypes as c
 from ctypes import wintypes as w
-import json
 from pathlib import Path
-import subprocess
 
-from first_episode import require
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
 
-SERVICE="Multica179Supervisor"
+
 H=w.HANDLE
 D=w.DWORD
 P=c.c_void_p
@@ -30,26 +30,6 @@ def checked(result):
     if not result:
         raise c.WinError(c.get_last_error())
     return result
-
-
-def server_identity(pipe,challenge,run):
-    require(challenge["run"]==run and len(challenge["nonce"])==64,"different service session")
-    pid=D()
-    checked(kernel("GetNamedPipeServerProcessId",B,H,P)(pipe,R(pid)))
-    adv="advapi32"
-    close=api(adv,"CloseServiceHandle",B,H)
-    manager=checked(api(adv,"OpenSCManagerW",H,P,P,D)(None,None,1))
-    try:
-        handle=checked(api(adv,"OpenServiceW",H,H,w.LPCWSTR,D)(manager,SERVICE,4))
-        try:
-            size=D()
-            data=(D*9)()
-            checked(api(adv,"QueryServiceStatusEx",B,H,D,P,D,P)(handle,0,data,c.sizeof(data),R(size)))
-            require(data[1]==4 and data[7]==pid.value>0,"not the registered running service")
-        finally:
-            close(handle)
-    finally:
-        close(manager)
 
 
 class Limits(c.Structure):
@@ -82,7 +62,7 @@ def parent_of(pid):
         kernel("CloseHandle",B,H)(snap)
 
 
-def inspect_process(handle,*,threads=False):
+def inspect_process(handle):
     pid=checked(kernel("GetProcessId",D,H)(handle))
     session=D()
     checked(kernel("ProcessIdToSessionId",B,D,P)(pid,R(session)))
@@ -93,11 +73,6 @@ def inspect_process(handle,*,threads=False):
     checked(kernel("GetProcessTimes",B,H,P,P,P,P)(handle,*(R(v) for v in times)))
     row=dict(pid=pid,parent=parent_of(pid),session=session.value,created=times[0].value,
              image=str(Path(image.value).resolve(strict=True)))
-    if threads:
-        exe=Path(__file__).resolve().with_name("Take179.exe")
-        entries=json.loads(subprocess.check_output([str(exe),"threads",str(pid)],timeout=5))
-        require(len(entries)==1,"not a single suspended worker")
-        row.update(threads=1,**entries[0])
     return row
 
 
@@ -106,7 +81,11 @@ class PrivateJob:
         self.job=checked(kernel("CreateJobObjectW",H,P,P)(None,None))
         self.handles=[self.job]
         self.launcher=None
-        self._limits(memory,2)
+        try:
+            self._limits(memory,2)
+        except BaseException:
+            self.close()
+            raise
 
     def allow_helpers(self):
         # Only after the launcher and its worker have both been identified.
@@ -123,14 +102,11 @@ class PrivateJob:
                 and actual.process_mem==actual.job_mem==memory,"Job limits not installed")
         self.limits=dict(process_private=actual.process_mem,total_private=actual.job_mem,active=active)
 
-    def open(self,pid,*,launcher=False):
+    def open(self,pid):
         require(type(pid) is int and 0<pid<2**32,"invalid PID")
-        handle=checked(kernel("OpenProcess",H,D,B,D)(0x101101 if launcher else 0x101000,False,pid))
+        handle=checked(kernel("OpenProcess",H,D,B,D)(0x101000,False,pid))
         self.handles.append(handle)
         return handle
-
-    def inspect(self,handle):
-        return inspect_process(handle,threads=handle==self.launcher)
 
     def assign(self,handle):
         require(not self.launcher,"launcher already assigned")
@@ -138,6 +114,12 @@ class PrivateJob:
         self.launcher=handle
 
     def close(self):
-        for handle in reversed(self.handles):
-            checked(kernel("CloseHandle",B,H)(handle))
-        self.handles.clear()
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            for handle in self.handles:
+                stack.callback(self._close,handle)
+            self.handles.clear()
+
+    @staticmethod
+    def _close(handle):
+        checked(kernel("CloseHandle",B,H)(handle))

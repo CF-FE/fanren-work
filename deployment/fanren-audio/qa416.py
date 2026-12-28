@@ -100,12 +100,6 @@ def material(binding):
 
 
 class Job(voice.Job):
-    def parent(self,slot):
-        if RELEASE and qa.continuation(qa.parse(self.binding["request"]),self.identity["execution"]):
-            require(slot==self.slot and self.claim_subject==self.host.spec.claim)
-            return self.host.confirm_parent(self.identity)
-        return super().parent(slot)
-
     def current(self):
         require(not (self.root/"STOP").exists() and time.time() < self.identity["expires"] <= qa.DEADLINE)
         checked(self.contract, self.ctx.units[self.slot]["contract_sha256"])
@@ -323,11 +317,12 @@ def handle(host, mode, binding):
             require(prior["binding"]["request"]["operation"] != job.identity["execution"])
         job.folder.mkdir()
         voice.write_new(job.folder/"launch", binding)
-    launch(job)
+    with host.execution():
+        launch(job)
     result = terminal(job)
     with exclusive(job.root):
         job.current()
-        voice.write_new(job.folder/"final", result)
+        job.host.save_final(job.identity,result)
     return result
 
 
@@ -352,13 +347,16 @@ def main():
         if mode != "_worker":
             print(json.dumps(result), flush=True)
     except BaseException as error:
+        if op is None or mode == "receipt":
+            raise
         try:
             if op and getattr(host,"spec",None) and host.spec.work.is_dir():
                 import traceback
                 frames = traceback.extract_tb(error.__traceback__)
                 voice.write_new(host.spec.work/(mode+".failure.json"),
                                 dict(error=type(error).__name__,winerror=getattr(error,"winerror",None),
-                                     frames=[[Path(f.filename).name,f.name,f.lineno] for f in frames[-8:]]))
+                                     frames=[[Path(f.filename).name,f.name,f.lineno] for f in frames[-8:]],
+                                     exit_sample=getattr(error,"exit_sample",None)))
         finally:
             stop(host, op)
         raise

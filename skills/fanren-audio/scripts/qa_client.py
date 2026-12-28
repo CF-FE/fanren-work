@@ -50,12 +50,13 @@ def activate(base):
     require(pin==digest(selection["contract"]))
     p = json.loads(policy)
     scope,items = p["scope"],p["items"]
-    require(scope["issue"]==issue and type(scope["max_total"]) is int
+    require(p["usage"]=="qa-only" and scope["issue"]==issue and type(scope["max_total"]) is int
             and 0<len(items)==scope["max_total"] and type(p["deadline"]) is int
             and scope["engine"]=="CustomVoice" and scope["local_only"] is True and scope["cost"]==0)
     for k in ("workspace","project","agent","reviewer"):
         identifier(scope[k])
     require(len({identifier(p["lead"]),scope["agent"],scope["reviewer"]})==3)
+    latest = {}
     for i,item in enumerate(items):
         require(all((t["turn_id"],t["variant"])!=(item["turn_id"],item["variant"]) for t in items[:i]))
         require(all(re.fullmatch("[A-Za-z0-9_-]{1,80}",item[k]) for k in ("turn_id","variant")))
@@ -65,9 +66,10 @@ def activate(base):
             require(item["command"] in ("first","batch") and item["action"]=="recording.produce"
                     and all(t["turn_id"]!=item["turn_id"] for t in items[:i]))
         else:
-            require(type(j) is int and 0<=j<i and item["command"]=="revise"
+            require(type(j) is int and 0<=j<i and latest.get(item["turn_id"])==j and item["command"]=="revise"
                     and item["action"]=="recording.rework" and items[j]["variant"]!=item["variant"]
                     and all(items[j][k]==item[k] for k in ("turn_id","text_sha256","character_id","voice_version","seed")))
+        latest[item["turn_id"]]=i
     PROFILE,SCOPE,ITEMS,DEADLINE = p,scope,items,p["deadline"]
     SCRIPT,PLAN = digest(p["script"]),digest(p["plan"])
     BASE,HOME,POLICY,ACTIVE = base,home,pin,raw
@@ -77,7 +79,7 @@ def activate(base):
 def current():
     require(ACTIVE and protected(BASE/"active.json")==ACTIVE and time.time()<DEADLINE
             and hashlib.sha256(protected(HOME/"contract.json")).hexdigest()==POLICY
-            and not any((HOME/name).exists() for name in ("inputs/REVOKED","owner/STOP","work/STOP")))
+            and not any(os.path.lexists(HOME/name) for name in ("inputs/REVOKED","owner/STOP","work/STOP","work/monitor/STOP")))
 
 
 def parse(request):
@@ -118,47 +120,12 @@ def check_terminal(reply):
     digest(reply["wav_sha256"])
 
 
-def continuation(n, op):
-    if n != 0 or not ACTIVE or not (HOME/"inputs"/"resume.json").is_file():
-        return None
-    raw = protected(HOME/"inputs"/"resume.json")
-    require(hashlib.sha256(raw).hexdigest()=="8d2b85a6e28adaafeae9eb2e384ce8b4e9b6e49eed8ad7acbecfa425ce11ed5d")
-    record = json.loads(raw)
-    require(record["operation"]==op and hashlib.sha256(protected(HOME/"work"/"0.claim")).hexdigest()==record["claim_sha"])
-    return record
-
-
-def original(raw, record):
-    require(hashlib.sha256(raw.encode()).hexdigest()==record["binding"])
-    old = json.loads(raw)
-    require(old["job"]==record["job"] and old["run"]==record["prior_run"])
-    return old
-
-
-def resumed(raw, record):
-    old = original(raw,record)
-    work = HOME/"work"
-    run = identifier(json.loads(protected(work/"resume.run")))
-    require(run not in (record["run"],record["prior_run"])
-            and protected(work/"resume.dispatch")==run.encode())
-    return dict(old,run=run)
-
-
-def pending(db, record, binding):
-    row, = db.execute("SELECT slot,operation,binding,wav,receipt FROM attempts").fetchall()
-    require(row[:2]==(0,record["operation"]) and row[3:]==(None,None))
-    old = original(row[2],record)
-    require(binding=={k:old[k] for k in ("scope","request","direction","action")})
-    return row[2]
-
-
 def transact(db, request, n, recovery):
     op = request["operation"]
     if recovery:
         row = db.execute("SELECT binding,wav,receipt FROM attempts WHERE operation=?", (op,)).fetchone()
         require(row)
-        record = continuation(n,op)
-        binding = resumed(row[0],record) if record else json.loads(row[0])
+        binding = json.loads(row[0])
         require(binding["request"] == request and "job" in binding)
         reply = bridge("receipt", binding)
         check_terminal(reply)
@@ -172,28 +139,16 @@ def transact(db, request, n, recovery):
     # A committed pending row fences every subsequent operation, even after a crash.
     with db:
         db.execute("BEGIN IMMEDIATE")
-        record = continuation(n,op)
-        if record:
-            raw = pending(db,record,binding)
-            work = HOME/"work"
-            run = identifier(os.environ["MULTICA_TASK_ID"])
-            require(run not in (record["run"],record["prior_run"]) and json.loads(protected(work/"resume.run"))==run)
-            # Exclusive, never removed, even on a lost reply.
-            with (work/"resume.dispatch").open("xb") as mark:
-                mark.write(run.encode())
-                mark.flush()
-                os.fsync(mark.fileno())
-        else:
-            rows = db.execute("SELECT slot,binding,wav FROM attempts ORDER BY slot").fetchall()
-            require([r[0] for r in rows] == list(range(n)) and all(r[2] for r in rows))
-            j = ITEMS[n]["prior"]
-            if j is not None:
-                old = json.loads(rows[j][1])["request"]["turns"][0]
-                new = request["turns"][0]
-                require(new["prior_sha256"] == rows[j][2] and
-                        new["contract_sha256"] == old["contract_sha256"])
-            db.execute("INSERT INTO attempts(slot,operation,binding) VALUES(?,?,?)",
-                       (n, op, json.dumps(binding)))
+        rows = db.execute("SELECT slot,binding,wav FROM attempts ORDER BY slot").fetchall()
+        require([r[0] for r in rows] == list(range(n)) and all(r[2] for r in rows))
+        j = ITEMS[n]["prior"]
+        if j is not None:
+            old = json.loads(rows[j][1])["request"]["turns"][0]
+            new = request["turns"][0]
+            require(new["prior_sha256"] == rows[j][2] and
+                    new["contract_sha256"] == old["contract_sha256"])
+        db.execute("INSERT INTO attempts(slot,operation,binding) VALUES(?,?,?)",
+                   (n, op, json.dumps(binding)))
     current()
     pre = bridge("preflight", binding)
     require(pre["authorized"] is True and pre["supervised"] is True and pre["licensed"] is True
@@ -205,12 +160,8 @@ def transact(db, request, n, recovery):
                    supervisor=identifier(pre["supervisor"]), subject_sha256=digest(pre["subject_sha256"]),
                    expires=pre["expires"])
     require(binding["supervisor"] != SCOPE["agent"])
-    if record:
-        # The original binding remains immutable. Only the admitted Run changes.
-        require(binding==resumed(raw,record))
-    else:
-        with db:
-            db.execute("UPDATE attempts SET binding=? WHERE operation=?", (json.dumps(binding), op))
+    with db:
+        db.execute("UPDATE attempts SET binding=? WHERE operation=?", (json.dumps(binding), op))
     require(time.time() < binding["expires"])
     current()
     reply = bridge("dispatch", binding)
@@ -243,7 +194,7 @@ def main():
         request["turns"][0]["variant"] = ITEMS[selection["slot"]]["variant"]
         n = parse(request)
         require(n==selection["slot"])
-    db = sqlite3.connect(path.as_uri()+"?mode=rw", uri=True)
+    db = sqlite3.connect(path.as_uri()+("?mode=ro" if recovery else "?mode=rw"), uri=True)
     try:
         db.execute("PRAGMA synchronous=FULL")
         require(db.execute("SELECT issue FROM gate").fetchall()==[(SCOPE["issue"],)])

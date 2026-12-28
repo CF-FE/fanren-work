@@ -527,7 +527,7 @@ def verify(script_path, manifest_path, output_dir, mp3_sha256, max_seconds=MAX_S
 # Installed by the reviewed host release only. No user-selected executable,
 # environment fallback or authorization in a material manifest.
 CLIENT = (str(Path(__file__).resolve().with_name("qa_client.py")),
-          "de5fb2da0c381ba971fe4ad7d3b3760292ad7d221f85e0d5ad0f0b8d8885fdb1")
+          "75afc74bf8b038c2c226a68a402879b33bebef493360c6df5fdd551e5bb3a236")
 
 class ClientStopped(ValueError):
     """Only bounded diagnostic fields from the pinned client are reportable."""

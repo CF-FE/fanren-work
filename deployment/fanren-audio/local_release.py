@@ -1,5 +1,6 @@
 """Offline builder for a side-by-side Win release. No service or Guard calls."""
 import json
+from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path, PureWindowsPath
 import re
@@ -11,10 +12,10 @@ sys.path.insert(0,str(HERE))
 import install_host416 as package
 from state416 import need, plain, save, read
 
-ROOT = PureWindowsPath("C:/ProgramData/FanrenAudioLocal")
+TEMPLATE_ROOT = PureWindowsPath("C:/ProgramData/FanrenAudioLocal")
 INT4 = "C:/ProgramData/FanrenAudioRuntime416/venv/Scripts/python.exe"
-SKILL = "8061a7396b47c217ffd1d1a735704d003c5e079fa58bbceb1d241923f35fda2e"
-CONTRACT = "3a3a7a3ad780328d95f37df08cee2d32cea154157deb634ec3871720b35c4242"
+SKILL = "3e83305d8480067bb9ff4e8092cb46056cf2100a2550be4302826b66a362fd65"
+TEMPLATE_CONTRACT = "3a3a7a3ad780328d95f37df08cee2d32cea154157deb634ec3871720b35c4242"
 
 
 def digest(path):
@@ -38,22 +39,40 @@ def replace(path,old,new):
     path.write_bytes(raw.replace(old,new).encode())
 
 
-# A new qualification must not select, resume or replace a previous task.
-PROFILES = {
-    "416": (ROOT, CONTRACT),
-    "427": (PureWindowsPath("C:/ProgramData/FanrenAudioQA427"),
-            "f9c99c955046bc170458f1b97173d254f787668ba21380ff80aabfa6948f49ac"),
-    "426": (PureWindowsPath("C:/ProgramData/FanrenAudioQA426"),
-            "16e21a977310fc05cd50b80175504003edaec602d097c0a4463e28c341cc2884"),
-}
+def assignment(profile):
+    # The maintainer supplies an independently pinned profile, never a path
+    # to an existing workload. Use the issue UUID as the only variable part.
+    policy=read(HERE/"assignment-policy.json")
+    scope=profile["scope"]
+    need(set(profile)=={"scope","deadline","script","plan","inputs","episode","version",
+                        "usage","lead","channel","items","generation"})
+    need(set(scope)==set(policy["scope"])|{"issue","purpose","max_total"})
+    need(all(type(scope[k]) is type(v) and scope[k]==v for k,v in policy["scope"].items()))
+    need(profile["lead"]==policy["lead"] and profile["usage"]=="qa-only")
+    issue=scope["issue"]
+    need(isinstance(issue,str) and re.fullmatch(r"[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}",issue)
+         and UUID(issue).int and issue not in policy["retired_issues"])
+    need(type(scope["max_total"]) is int and isinstance(profile["items"],list)
+         and 0<len(profile["items"])==scope["max_total"])
+    need(type(profile["deadline"]) is int and profile["deadline"]>0)
+    expires=datetime.fromtimestamp(profile["deadline"],timezone.utc)
+    target=PureWindowsPath("C:/ProgramData")/("FanrenAudio-"+issue)
+    binding={k:scope[k] for k in ("workspace","project","agent","issue")}
+    binding.update(directory=(target/"tasks"/issue/"work").as_posix(),
+                   expires=expires.isoformat(timespec="milliseconds").replace("+00:00","Z"))
+    return target,binding
 
 
-def build(skill,site,output,pin,*,assignment="416"):
-    target, contract_pin = PROFILES[assignment]
-    profile_file = HERE/"profiles"/(assignment+".json")
+def build(skill,site,output,pin,*,profile_file,contract_pin):
     need(skill_pin(skill)==SKILL and output.resolve()==output.absolute())
+    need(isinstance(contract_pin,str) and re.fullmatch("[a-f0-9]{64}",contract_pin))
+    need(isinstance(pin,str) and re.fullmatch("[a-f0-9]{64}",pin))
     cfg=read(site/"site.json",pin)
-    profile=read(profile_file,contract_pin)
+    need(set(cfg)=={"pins","principals","launcher","supervisor","interpreter","bridge_python"})
+    contract=plain(profile_file).read_bytes()
+    need(sha256(contract).hexdigest()==contract_pin)
+    profile=json.loads(contract)
+    target,_=assignment(profile)
     scope=profile["scope"]
     principals=cfg["principals"]
     need(set(principals)=={"writer"})
@@ -71,9 +90,9 @@ def build(skill,site,output,pin,*,assignment="416"):
     package.stage(program,skill/"scripts/qa_client.py",package.aggregate(package.package()))
     save(output/"principals.json",principals)
     for name in ("cert.pem","endpoint.json","quant_factory.py"):
-        path=site/name
-        need(digest(path)==cfg["pins"][name])
-        (program/name).write_bytes(path.read_bytes())
+        data=plain(site/name).read_bytes()
+        need(sha256(data).hexdigest()==cfg["pins"][name])
+        (program/name).write_bytes(data)
     for name in ("native_qualification.py","policy.py","reply_client.py"):
         (program/name).write_bytes(package.install416.guard_bytes(name))
     for name in ("local_task.py","runtime_local.py"):
@@ -85,10 +104,9 @@ def build(skill,site,output,pin,*,assignment="416"):
         replace(program/name, original, INT4)
     replace(program/"managed_voice.py", "    controls, _, versions = runtime.check_environment(full=False)",
             f"    runtime.PYTHON = Path({INT4!r})\n    controls, _, versions = runtime.check_environment(full=False)")
-    if target != ROOT:
-        replace(program/"state416.py", ROOT.as_posix(), target.as_posix())
-        replace(program/"acl416.ps1", str(ROOT), str(target))
-        replace(program/"local_task.py", CONTRACT, contract_pin)
+    replace(program/"state416.py", TEMPLATE_ROOT.as_posix(), target.as_posix())
+    replace(program/"acl416.ps1", str(TEMPLATE_ROOT), str(target))
+    replace(program/"local_task.py", TEMPLATE_CONTRACT, contract_pin)
     pins={k:v for k,v in inventory(output).items() if "/" not in k}
     pins.update({k:v for k,v in inventory(program).items() if k not in ("host416.py","qa416.py")})
     pins.update({k:cfg["pins"][k] for k in ("launcher","interpreter","bridge_python")})
@@ -106,8 +124,7 @@ def build(skill,site,output,pin,*,assignment="416"):
         dst.write_bytes((skill/name).read_bytes())
     (scripts/"claim416.py").write_bytes(plain(HERE/"claim416.py").read_bytes())
     client=scripts/"qa_client.py"
-    if target != ROOT:
-        replace(scripts/"station.py", ROOT.as_posix(), target.as_posix())
+    replace(scripts/"station.py", TEMPLATE_ROOT.as_posix(), target.as_posix())
     bridge=((target/"program"/"qa416.py").as_posix(),digest(program/"qa416.py"))
     replace(client,"RELEASE = None","RELEASE = "+repr(bridge))
     replace(client,'[sys.executable, "-B", "-I", "-S", str(program)]',
@@ -115,32 +132,32 @@ def build(skill,site,output,pin,*,assignment="416"):
     replace(client,'    wire = json.dumps',f'    require(hashlib.sha256(protected(Path({INT4!r}))).hexdigest()=={pins["launcher"]!r})\n    wire = json.dumps')
     replace(client,'else 15, check=True','else 90, check=True')
     replace(scripts/"audio.py",digest(program/"qa_contract.py"),digest(client))
-    (output/"contract.json").write_bytes(profile_file.read_bytes())
+    (output/"contract.json").write_bytes(contract)
     (output/"maintain.ps1").write_bytes((HERE/"maintain.ps1").read_bytes())
-    if target != ROOT:
-        replace(output/"maintain.ps1", str(ROOT), str(target))
+    replace(output/"maintain.ps1", str(TEMPLATE_ROOT), str(target))
     files=inventory(output)
     save(output/"manifest.json",files)
     return verify(output,digest(output/"manifest.json"))
 
 
 def verify(root,pin):
+    need(isinstance(pin,str) and re.fullmatch("[a-f0-9]{64}",pin))
     files=read(root/"manifest.json",pin)
     actual=inventory(root)
     actual.pop("manifest.json")
     need(actual==files)
-    return dict(manifest=pin,skill=skill_pin(root/"skill"),files=files,enabled=False)
+    _,binding=assignment(read(root/"contract.json",files["contract.json"]))
+    return dict(manifest=pin,skill=skill_pin(root/"skill"),files=files,enabled=False,assignment=binding)
 
 
 if __name__=="__main__":
-    if sys.argv[1]=="build-assignment":
-        _,_,assignment,skill,site,out,pin=sys.argv
-        result=build(Path(skill),Path(site),Path(out),pin,assignment=assignment)
-    elif sys.argv[1]=="build":
-        _,_,skill,site,out,pin=sys.argv
-        result=build(Path(skill),Path(site),Path(out),pin)
-    else:
-        _,mode,out,pin=sys.argv
-        need(mode=="verify")
+    if sys.argv[1:2]==["build-assignment"] and len(sys.argv)==8:
+        _,_,profile,contract_pin,skill,site,out,pin=sys.argv
+        result=build(Path(skill),Path(site),Path(out),pin,
+                     profile_file=Path(profile),contract_pin=contract_pin)
+    elif sys.argv[1:2]==["verify"] and len(sys.argv)==4:
+        _,_,out,pin=sys.argv
         result=verify(Path(out),pin)
+    else:
+        raise SystemExit("build-assignment PROFILE PROFILE_SHA SKILL SITE OUT SITE_SHA | verify OUT MANIFEST_SHA")
     print(json.dumps(result,sort_keys=True))

@@ -25,7 +25,8 @@ if sys.argv[1]=="reserve":
         sys.exit(3)
     sys.exit(0)
 
-CLIENT,INPUT = [Path(p).resolve(strict=True) for p in sys.argv[1:]]
+CLIENT=Path(sys.argv[1]).resolve(strict=True)
+INPUT=Path(sys.argv[2]).resolve(strict=True) if len(sys.argv)>2 else None
 
 
 class TestHost(unittest.TestCase):
@@ -37,7 +38,10 @@ class TestHost(unittest.TestCase):
         cls.pin = install.aggregate(install.package())
         install.stage(cls.tree,CLIENT,cls.pin)
         from fixture_audio import fixture
-        fixture(cls.tree.parent,INPUT)
+        data=INPUT or cls.tree.parent/"empty.json"
+        if INPUT is None:
+            data.write_text("{}")
+        fixture(cls.tree.parent,data)
         sys.path.insert(0,str(cls.tree))
         global h,o
         import host416 as h
@@ -56,7 +60,7 @@ class TestHost(unittest.TestCase):
         st.initialize(self.base)
         self.op = str(uuid4())
         self.key = dict(execution=self.op)
-        for module in (h,o):
+        for module in (h,):
             p = patch.multiple(module,HOME=self.base,OWNER=self.base/"work/monitor",ROOT=self.base/"work")
             p.start()
             self.addCleanup(p.stop)
@@ -64,6 +68,13 @@ class TestHost(unittest.TestCase):
     def pending(self):
         with closing(st.database(self.base,True)) as db,db:
             db.execute("INSERT INTO attempts VALUES(0,?,?,NULL,NULL)",(self.op,'{"request":{}}'))
+
+    def test_other_slot_contract_drift(self):
+        slot=dict(turn_id="B",contract_sha256="b"*64,voice_version="v",character_id="b",text_sha256="f"*64)
+        first=dict(slots=[dict(slot,turn_id="A"),slot])
+        h.check_contract(first,slot)
+        with self.assertRaises(PermissionError):
+            h.check_contract(first,dict(slot,contract_sha256="a"*64))
 
     def test_live_binding_refuses_other_actor_and_run(self):
         run=str(uuid4())
@@ -188,16 +199,11 @@ class TestHost(unittest.TestCase):
         with closing(st.database(self.base,True)) as db,self.assertRaises(sqlite3.IntegrityError):
             db.execute("UPDATE attempts SET wav=NULL")
 
-    def test_owner_seals_on_missing_identity(self):
-        from types import SimpleNamespace
-        import time
-        self.pending()
-        s = SimpleNamespace(n=0, key=dict(self.key,expires=time.time()+120),owner=h.OWNER/"0")
-        with self.assertRaises((TypeError,PermissionError)):
-            o.Monitor({},s).execute()
-        self.assertTrue(st.verify(self.base)["stopped"])
-        self.assertTrue((h.OWNER/(self.op+".unknown")).exists())
-        self.assertEqual(len(list(h.OWNER.glob("*.audit"))),1)
+    def test_missing_identity_stops_before_execution(self):
+        host=h.Host({})
+        host.spec=type("Spec",(),{"key":self.key})()
+        with patch.object(h.b.qa,"current"), self.assertRaises(PermissionError),host.execution():
+            self.fail("unbound")
 
     def test_unknown_sticks(self):
         self.pending()
@@ -208,21 +214,10 @@ class TestHost(unittest.TestCase):
         with self.assertRaises(PermissionError):
             st.reserve(self.base,0,self.key)
 
-    def test_timeout_reclaims_once(self):
-        from types import SimpleNamespace
-        from unittest.mock import Mock
-        import time
-        s=SimpleNamespace(n=0,key=dict(self.key,expires=time.time()+90),owner=h.OWNER/"0")
-        s.key.update(job=str(uuid4()),run=str(uuid4()),supervisor=str(uuid4()),subject_sha256="d"*64)
-        instance=o.Monitor({},s)
-        job=instance.job=Mock()
-        instance.deadline=0
-        with patch.object(h.b.qa,"current"),self.assertRaises(PermissionError):
-            instance.execute()
-        job.close.assert_called_once()
-        self.assertTrue(st.verify(self.base)["stopped"])
-        with self.assertRaises(PermissionError):
-            st.reserve(self.base,0,s.key)
+    def test_timeout_does_not_wait_for_storage(self):
+        with patch.object(o.os,"_exit") as exit_now:
+            o.hard_stop()
+            exit_now.assert_called_once_with(75)
 
     def test_disconnect_and_timeout(self):
         from types import SimpleNamespace
@@ -239,12 +234,16 @@ class TestHost(unittest.TestCase):
             other.check()
 
     def test_no_automatic_acceptance(self):
-        row=dict(execution=self.op,identity=self.key,wav_sha256="a"*64,
-                 processes_after=0,business_accepted=False)
-        st.save(h.OWNER/"0.process",row)
+        self.key.update(run=str(uuid4()),job=str(uuid4()),supervisor=str(uuid4()),
+                        subject_sha256="f"*64,expires=2100000000)
+        binding=dict(request=dict(operation=self.op),**{k:v for k,v in self.key.items() if k!="execution"})
+        fields=dict(calls=1,processes_after=0,pending=False,supervisor_final=True,wav_sha256="a"*64)
+        (h.OWNER/"0").mkdir()
+        st.save(h.OWNER/"0/terminal",dict(fields,identity=self.key,exit=0,request_sha256=st.digest(binding)))
         (h.ROOT/"0").mkdir()
-        st.save(h.ROOT/"0/final",dict(binding=dict(request=dict(operation=self.op)),
-                                       receipt_ref="fixture",wav_sha256="a"*64))
+        st.save(h.ROOT/"0/final",dict(fields,binding=binding,receipt_ref="fixture",state="writer_returned",used=True))
+        with closing(st.database(self.base,True)) as db,db:
+            db.execute("INSERT INTO attempts VALUES(0,?,?,?,?)",(self.op,json.dumps(binding),"a"*64,"fixture"))
         with self.assertRaises(FileNotFoundError):
             st.accepted(self.base,0)
         self.assertFalse(st.verify(self.base)["business_accepted"])
@@ -327,24 +326,10 @@ class TestHost(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 eff.protected_mask(0x1200a9|right)
 
-    def test_command_uses_held_handle(self):
-        import ctypes as c
-        def respond(handle,kind,buf,size,used):
-            self.assertEqual((handle,kind),(73,60))
-            data=b"X\0"
-            ptr=c.addressof(buf)+16
-            c.memmove(ptr,data,len(data))
-            c.c_ushort.from_buffer(buf).value=2
-            c.c_ushort.from_buffer(buf,2).value=2
-            c.c_void_p.from_buffer(buf,c.sizeof(c.c_void_p)).value=ptr
-            used._obj.value=18
-            return 0
-        with patch.object(o.win,"api",return_value=respond):
-            self.assertTrue(o.same_command(73,['X']))
-            self.assertFalse(o.same_command(73,['Y']))
-        for status in (0,-1):
-            with patch.object(o.win,"api",return_value=lambda *args:status):
-                self.assertFalse(o.same_command(73,['X']))
+    def test_launcher_rejects_changed_command(self):
+        host=h.Host(dict(launcher="original"))
+        with self.assertRaises(PermissionError):
+            host.arm(self.key,["substitute"],h.b.observe)
 
     def test_local_writer_only(self):
         from types import SimpleNamespace
@@ -390,18 +375,9 @@ class TestHost(unittest.TestCase):
              patch.object(guard,"native_identity",return_value=(actor["task"],"offline")), \
              patch.dict(os.environ,MULTICA_AGENT_ID=actor["agent"]):
             self.assertEqual(h.lookup(spec),"eligible")
-            retained=dict(claim=claim,job=str(uuid4()),run=str(uuid4()))
-            spec.n=0
-            key["job"]=retained["job"]
-            with patch.object(h,"DEPLOYMENT","fixture"),patch.object(h.b.qa,"continuation",return_value=retained):
-                with self.assertRaises(PermissionError):
-                    h.lookup(spec)
-                with patch.dict(receipt,task=retained["run"]):
-                    self.assertEqual(h.lookup(spec),"eligible")
-                    with patch.dict(retained,claim=str(uuid4())),self.assertRaises(PermissionError):
-                        h.lookup(spec)
-                    with patch.dict(retained,job=str(uuid4())),self.assertRaises(PermissionError):
-                        h.lookup(spec)
+            # No legacy continuation grants authority to a different Run.
+            with patch.dict(receipt,task=str(uuid4())),self.assertRaises(PermissionError):
+                h.lookup(spec)
             for obj,change in [(record["data"],dict(signals=[[1,str(uuid4()),[spec.review["id"]]]])),
                                (record["data"],dict(remaining=0)),(actor,dict(membership_generation="changed")),
                                (prior["data"],dict(intact=False)),(receipt,dict(used=False)),
@@ -471,10 +447,11 @@ class TestHost(unittest.TestCase):
                          [(0x2308,2,4096,4096),(0x2300,0,4096,4096)])
 
     def test_observer_command_path(self):
-        installed=(CLIENT.parent/"monitor.py").read_text()
-        self.assertIn("need(same_command(handle,cmd))",installed)
+        installed=(self.tree/"monitor.py").read_text()
+        self.assertLess(installed.index("job.assign(process)"),installed.index("ResumeThread"))
         self.assertNotIn("Get-CimInstance",installed)
 
+    @unittest.skipIf(INPUT is None,"requires original private content")
     def test_rebuild_from_files(self):
         (self.base/"inputs/content.json").write_bytes(INPUT.read_bytes())
         b = h.b

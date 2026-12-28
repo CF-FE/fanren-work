@@ -83,6 +83,43 @@ class TestDelivery(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
             self.verify(mp3)
 
+    def test_independent_single_turn(self):
+        src=audio.read_json(self.script)
+        src["turns"]=src["turns"][:1]
+        src["turns"][0]["id"]="DEMO"
+        self.script.write_text(json.dumps(src))
+        self.profile.update(script=audio.sha256(self.script),items=self.profile["items"][:1],
+                            slots=self.profile["slots"][:1])
+        self.profile["scope"]["max_total"]=1
+        for row in (self.profile["items"][0], self.profile["slots"][0]):
+            row["turn_id"]="DEMO"
+        self.accepted=self.accepted[:1]
+        (self.work/"0/QA101/QA101.wav").rename(self.work/"0/QA101/DEMO.wav")
+        (self.work/"0/QA101").rename(self.work/"0/DEMO")
+        manifest,takes=delivery._selection(self.profile,self.script,self.accepted)
+        self.assertEqual([t["turn_id"] for t in manifest["slots"]],["DEMO"])
+        self.assertTrue(takes[0]["selected"])
+        if shutil.which("ffmpeg") and shutil.which("ffprobe"):
+            row=self.deliver()
+            self.assertEqual(self.verify(row["mp3_sha256"]),row)
+
+    def test_frozen_order_after_late_rework(self):
+        for key in ("items","slots"):
+            for row in self.profile[key]:row["turn_id"]=row["turn_id"].replace("QA","DEMO")
+        src=audio.read_json(self.script)
+        for t in src["turns"]:t["id"]=t["id"].replace("QA","DEMO")
+        self.script.write_text(json.dumps(src))
+        self.profile["script"]=audio.sha256(self.script)
+        items=self.profile["items"]
+        items[2]=dict(items[0],variant="v2",prior=0)
+        manifest,takes=delivery._selection(self.profile,self.script,self.accepted)
+        self.assertEqual([t["turn_id"] for t in manifest["slots"]],["DEMO101","DEMO102"])
+        self.assertEqual([t["selected"] for t in takes],[False,True,True])
+        for change in (dict(prior=1), dict(seed=0), dict(variant="../x"), dict(prior=True)):
+            items[2]=dict(items[0],**({"variant":"v2","prior":0}|change))
+            with self.assertRaises(ValueError):
+                delivery._selection(self.profile,self.script,self.accepted)
+
     def test_rejected_or_misbound(self):
         for k, value in (("decision", "pending"), ("issue", "other"), ("receipt_verified", False),
                          ("acceptance", self.accepted[2]["artifact_review"])):

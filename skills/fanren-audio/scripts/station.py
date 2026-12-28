@@ -12,18 +12,24 @@ HERE = Path(__file__).resolve().parent
 ROOT = Path("C:/ProgramData/FanrenAudioLocal")
 
 
+def event(h, spec, name, **fields):
+    # DSH captures stderr. Never give a failed log sink control of the result.
+    row = dict(event=name, time=time.time(), issue=h.st.ISSUE, operation=spec.key["execution"],
+               run=spec.key["run"], input_sha256=spec.key["subject_sha256"], model=h.S["model"], **fields)
+    try:
+        print(json.dumps(row,ensure_ascii=True),file=sys.stderr,flush=True)
+        return True
+    except (OSError,ValueError,AttributeError):
+        return False
+
+
 def produce(h, claim, audio, dry=False):
     """Do all non-consuming checks first. Never repeat a claim or a take."""
     b, st = h.b, h.st
     op = b.qa.identifier(b.SELECTION["operation"])
     n = b.SELECTION["slot"]
-    import monitor
-    record = b.qa.continuation(n,op)
-    if record:
-        spec = h.continue_pending(record)
-    else:
-        st.need(not (h.ROOT/f"{n}.claim").exists() and not (h.ROOT/str(n)).exists())
-        spec = claim.reserve(h, op, check_only=True)
+    st.need(not (h.ROOT/f"{n}.claim").exists() and not (h.ROOT/str(n)).exists())
+    spec = claim.reserve(h, op, check_only=True)
     request = dict(spec.binding["request"])
     turn = dict(request["turns"][0])
     turn.pop("variant")
@@ -40,20 +46,51 @@ def produce(h, claim, audio, dry=False):
     st.need(spec.key["expires"] > time.time())
     if dry:
         return dict(state="ready", slot=n, operation=op, generated=False)
-    if record:
-        cid = record["claim"]
-        st.save(h.ROOT/"resume.run",spec.key["run"])
-    else:
-        cid = claim.reserve(h, op)
-    receipt = monitor.run(spec,lambda:audio.invoke_client(request))
-    st.need(receipt["operation"] == op and receipt["result"] == "receipt_only")
-    wave = spec.work / turn["turn_id"] / (turn["turn_id"]+".wav")
-    proof = st.read(h.OWNER/f"{n}.process")
-    info = b.voice.wave_info(st, wave)
-    st.need(proof["processes_after"] == 0 and proof["identity"] == spec.key and
-            proof["wav_sha256"] == info["sha256"] and proof["execution"] == op)
+    return dispatch(h, claim, audio, spec, request, turn["turn_id"])
+
+
+def dispatch(h, claim, audio, spec, request, turn):
+    st, op, n = h.st, spec.key["execution"], spec.n
+    began = time.monotonic()
+    logged = event(h,spec,"started")
+    try:
+        cid = claim.reserve(h,op)
+        receipt = audio.invoke_client(request)
+        st.need(receipt["operation"]==op and receipt["result"]=="receipt_only")
+        wave = spec.work/turn/(turn+".wav")
+        info = h.b.voice.wave_info(st,wave)
+        proof = st.verified_result(h.HOME,n)
+        st.need(proof["identity"]==spec.key and proof["execution"]==op and
+                proof["wav_sha256"]==info["sha256"] and proof["receipt_ref"]==receipt["receipt_ref"])
+        h.b.qa.current()
+        st.need(not st.stopped(h.HOME))
+    except BaseException as exc:
+        try:
+            st.seal(h.HOME,spec.key)
+        except Exception as stop_error:
+            exc.stop_error = type(stop_error).__name__
+        if not event(h,spec,"failed",error=type(exc).__name__,retry_permitted=False) or not logged:
+            exc.log_failed = True
+        raise
+    logged = event(h,spec,"completed",exit=0,calls=1,sha256=info["sha256"],
+                   elapsed=time.monotonic()-began) and logged
     return dict(state="submitted", claim=cid, operation=op, wav=str(wave), sha256=info["sha256"],
-                receipt=receipt["receipt_ref"], slot=n, listening="pending")
+                receipt=receipt["receipt_ref"], slot=n, listening="pending",log_failed=not logged)
+
+
+def selection(h,items):
+    st,inputs=h.st,h.HOME/"inputs"
+    accepted=[]
+    for n,item in enumerate(items):
+        proof=st.accepted(h.HOME,n)
+        request=proof["request"]
+        if n==0:
+            manifest=st.read(inputs/("ready-"+proof["execution"])/"manifest.json",request["manifest_sha256"])
+        turn,=request["turns"]
+        st.need((turn["turn_id"],turn["variant"])==(item["turn_id"],item["variant"]))
+        h.check_contract(manifest,turn)
+        accepted.append(st.read(inputs/f"{n}.accepted.json"))
+    return accepted,manifest
 
 
 def execute(args):
@@ -75,9 +112,7 @@ def execute(args):
         effective416.writer(ROOT, h.HOME, preflight=True)
         state = st.verify(h.HOME)
         n = b.SELECTION["slot"]
-        carry = b.qa.continuation(n,b.SELECTION["operation"])
-        if state["stopped"] or (not carry and (state["unresolved"] or state["attempts"]!=n or
-                                                (h.ROOT/f"{n}.claim").exists())):
+        if state["stopped"] or state["unresolved"] or state["attempts"]!=n or (h.ROOT/f"{n}.claim").exists():
             return dict(state="reconcile", slot=n, generated=False, retry_permitted=False)
         op = b.qa.identifier(b.SELECTION["operation"])
         try:
@@ -87,11 +122,7 @@ def execute(args):
             raise
     import delivery
     inputs = h.HOME/"inputs"
-    accepted = []
-    for n in range(len(b.qa.ITEMS)):
-        st.accepted(h.HOME,n)
-        accepted.append(st.read(inputs/f"{n}.accepted.json"))
-    manifest = st.read(inputs/("ready-"+accepted[0]["execution"])/"manifest.json")
+    accepted, manifest = selection(h,b.qa.ITEMS)
     profile = dict(b.qa.PROFILE, slots=manifest["slots"], script_review_ref=manifest["script_review_ref"])
     output = h.ROOT/"delivery"
     if args.action=="verify":
@@ -122,7 +153,7 @@ def main():
         report = dict(state="stopped", retry_permitted=False, error=type(exc).__name__, stages=steps[-5:])
         if hasattr(exc, "station_operation"):
             report["operation"] = exc.station_operation
-        for key in ("client", "monitor_error", "monitor_detail", "stop_error"):
+        for key in ("client", "log_failed", "stop_error"):
             if hasattr(exc, key):
                 report[key] = getattr(exc, key)
         print(json.dumps(report))

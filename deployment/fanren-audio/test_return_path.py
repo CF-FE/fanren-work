@@ -9,10 +9,16 @@ import subprocess
 import tempfile
 from uuid import uuid4
 import sys
-from threading import Event
+import os
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0,str(HERE))
+import state416 as st
+import test_recover as cold
+from recover import recover
 
 ROOT = Path(__file__).resolve().parents[2] / "skills/fanren-audio"
 
@@ -60,58 +66,94 @@ main()
             self.assertEqual(json.loads(parent.stdout),dict(mode=mode))
 
 
-class MonitorFailure(unittest.TestCase):
+class ReturnDrill(unittest.TestCase):
     def setUp(self):
-        host = Mock(ROOT=Path("root"), HOME=Path("home"), OWNER=Path("owner"))
-        self.state = Mock()
-        with patch.dict(sys.modules, host416=host, state416=self.state, trusted_take=Mock()):
-            self.monitor = load("monitor")
-        self.spec = SimpleNamespace(key={"execution":"synthetic"})
+        case = self.case = cold.Readback()
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        case.mon.mkdir()
+        case.home.chmod(0o700)
+        self.key = case.terminal["identity"]
+        self.binding = case.final["binding"]
+        self.spec = SimpleNamespace(key=self.key,n=0,owner=case.mon/"0",work=case.slot,binding=self.binding)
+        self.host = SimpleNamespace(root=case.work,spec=self.spec,HOME=case.home,st=st,
+                                    S={"model":"synthetic"},observer=Mock(),b=Mock(),live=Mock())
+        self.host.observer.return_value = dict(case.terminal,run="trace")
+        self.host.b.voice.wave_info.return_value = {"sha256":case.sha}
+        self.claim = Mock()
+        self.claim.reserve.return_value = "original"
+        bridge = SimpleNamespace(digest=st.digest)
+        with patch.dict(sys.modules, qa416=bridge):
+            self.monitor = load("monitor", HERE)
+        for ctx in (patch.dict(os.environ,TMPDIR=str(case.root)),
+                    patch.multiple(st,ISSUE=case.args["issue"],HOME=case.home,BASE=case.root,
+                                   CONTRACT=case.args["contract_sha256"],LIMIT=1)):
+            ctx.start()
+            self.addCleanup(ctx.stop)
+        cold.put(case.root/"active.json",dict(issue=st.ISSUE))
 
-    def test_client_then_stop_veto(self):
-        stop = Event()
-        def veto():
-            self.assertTrue(stop.wait(3))
-            raise PermissionError("secondary")
-        self.state.once.side_effect = lambda *a:stop.set()
-        primary = ValueError("primary")
-        with patch.object(self.monitor.Monitor, "execute", side_effect=veto):
-            with self.assertRaises(ValueError) as result:
-                self.monitor.run(self.spec, Mock(side_effect=primary))
-        self.assertIs(result.exception, primary)
-        self.assertEqual(primary.monitor_error, "PermissionError")
-        self.state.once.assert_called_once()
+    def send(self, fail=False):
+        c=self.case
+        def invoke(req):
+            with self.monitor.execution(self.host):
+                self.assertFalse((c.mon/"0/terminal").exists())
+            self.assertEqual(st.read(c.mon/"0/terminal"),c.terminal)
+            self.assertFalse((c.mon/"0.process").exists())
+            cold.put(c.slot/"final",c.final)
+            if fail:
+                raise ConnectionError("lost response")
+            with st.closing(st.database(c.home,True)) as db,db:
+                db.execute("UPDATE attempts SET wav=?,receipt=?",(c.sha,c.receipt))
+            return dict(result="receipt_only",operation=req["operation"],receipt_ref=c.receipt)
+        return station.dispatch(self.host,self.claim,SimpleNamespace(invoke_client=invoke),
+                                self.spec,self.binding["request"],"QA")
 
-    def test_exit_rejection_reports_only_kernel_evidence(self):
-        def need(ok):
-            if not ok:
-                raise PermissionError("private details")
-        self.state.need.side_effect = need
-        for sample in ((7, 0, 1, 3), (8, 0, 0, 3), (7, 1, 0, 3), (7, None, 1, 2)):
-            observer = Mock()
-            observer.kernel.sample.return_value = sample
-            def fail():
+    def test_return_without_extra_file(self):
+        out=io.StringIO()
+        with patch.object(station.sys,"stderr",out):
+            self.assertEqual(self.send()["state"],"submitted")
+        self.assertEqual([json.loads(line)["event"] for line in out.getvalue().splitlines()],
+                         ["started","completed"])
+        self.claim.reserve.assert_called_once()
+        self.host.observer.assert_called_once()
+
+    def test_failed_log_still_returns_verified_result(self):
+        log=Mock()
+        log.write.side_effect=OSError("unavailable")
+        with patch.object(station.sys,"stderr",log):
+            row=self.send()
+        self.assertTrue(row["log_failed"])
+        self.assertEqual(row["state"],"submitted")
+
+    def test_lost_return_preserves_proof_and_fences(self):
+        c=self.case
+        with patch.object(station.sys,"stderr",io.StringIO()) as out,self.assertRaises(ConnectionError):
+            self.send(fail=True)
+        self.assertEqual(json.loads(out.getvalue().splitlines()[-1])["event"],"failed")
+        before=c.snapshot()
+        result=recover(c.home,**c.args)
+        self.assertEqual(result["missing"],["client_receipt"])
+        self.assertTrue(result["stopped"] and result["unknown_marker"])
+        self.assertFalse(result["retry_permitted"])
+        self.assertEqual(before,c.snapshot())
+        self.claim.reserve.assert_called_once()
+        self.host.observer.assert_called_once()
+
+    def test_stop_failure_preserves_root_cause(self):
+        with patch.object(st,"seal",side_effect=OSError),patch.object(station.sys,"stderr",io.StringIO()):
+            with self.assertRaises(ConnectionError) as result:
+                self.send(fail=True)
+        self.assertEqual(result.exception.stop_error,"OSError")
+
+    def test_exit_rejection(self):
+        for sample in ((7,0,1,3),(8,0,0,3),(7,1,0,3),(7,None,1,2)):
+            observer=Mock()
+            observer.kernel.sample.return_value=sample
+            with self.assertRaises(PermissionError) as result:
                 self.monitor.checked_exit(observer,1,2,7)
-            with patch.object(self.monitor.Monitor, "execute", side_effect=fail):
-                with self.assertRaises(ValueError) as result:
-                    self.monitor.run(self.spec, Mock(side_effect=ValueError("client")))
-            detail = result.exception.monitor_detail
-            self.assertTrue(any(s.startswith("checked_exit@") for s in detail.pop("stages")))
-            self.assertEqual(detail, dict(same_worker=sample[0]==7, exit_code=sample[1],
-                                          active=sample[2], total=sample[3]))
+            self.assertEqual(result.exception.exit_sample,
+                dict(same_worker=sample[0]==7,exit_code=sample[1],active=sample[2],total=sample[3]))
             observer.terminal.assert_not_called()
-
-    def test_monitor_alone_fails_closed(self):
-        with patch.object(self.monitor.Monitor, "execute", side_effect=PermissionError):
-            with self.assertRaises(PermissionError):
-                self.monitor.run(self.spec, lambda: "client returned")
-
-    def test_stop_failure_preserves_both_errors(self):
-        self.state.once.side_effect = OSError("private details")
-        with patch.object(self.monitor.Monitor, "execute", return_value=None):
-            with self.assertRaises(RuntimeError) as result:
-                self.monitor.run(self.spec, Mock(side_effect=RuntimeError()))
-        self.assertEqual(result.exception.stop_error, "OSError")
 
 
 class StationStop(unittest.TestCase):
@@ -120,8 +162,8 @@ class StationStop(unittest.TestCase):
         host = Mock(S={"agent":"mock"})
         host.b.qa.identifier.return_value = op
         host.b.SELECTION = {"operation":op, "slot":0}
-        host.st.verify.return_value = {"stopped":False}
-        host.b.qa.continuation.return_value = True
+        host.st.verify.return_value = {"stopped":False,"unresolved":False,"attempts":0}
+
         audio = load("audio")
         modules = dict(host416=host, effective416=Mock(), runtime_local=Mock(), audio=audio, claim416=Mock())
         for exc in (PermissionError("private details"), audio.ClientStopped(op,1,{"error":"IntegrityError"})):
@@ -129,6 +171,7 @@ class StationStop(unittest.TestCase):
             temp = tempfile.TemporaryDirectory()
             self.addCleanup(temp.cleanup)
             base = Path(temp.name).resolve()
+            host.ROOT=base
             (base/"skill/scripts").mkdir(parents=True)
             env = SimpleNamespace(name="nt",getenv=lambda *_:None,environ={"MULTICA_TASK_ID":"mock"})
             mock_sys = SimpleNamespace(flags=SimpleNamespace(isolated=1),dont_write_bytecode=True,

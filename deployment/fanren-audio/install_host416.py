@@ -10,8 +10,8 @@ import install416
 import state416 as state
 
 EXTRA = ("effective416.py","host416.py","state416.py","acl416.ps1",
-         "trusted_take.py","first_episode.py","role_source.py")
-BRIDGE = "6eb240777dee4c406fd8b48305327251a8c4033d05aa6f333d6f918702351075"
+         "trusted_take.py","monitor.py","first_episode.py","role_source.py")
+BRIDGE = "14bcbf0d5f586c60eb46352dd1db8c557487e8d8ebe60e376b4bf1aca47d0c8a"
 
 
 def inventory(path):

@@ -17,10 +17,10 @@ def guard_bytes(name):
 
 
 PINS = {
-    "managed_voice.py":"74f35348b11df77da0b5ca7da1c3a0d9a6bce712fa1f8facf1bbeebf5011d895",
+    "managed_voice.py":"72f317d22f37115c3098614b98433bb69ade3db3015b4edf4cd3dd9e1039f83f",
     "guard_writer.py":"5481113ae6f343baacbb023659a91c2644d3ee43485bb3cf0b8fa24e10d23b02",
-    "job_observer.py":"57d1b180edb9ea7a263f1b478683947f0aca5290affbaa108d07b15a25236808",
-    "qa_contract.py":"de5fb2da0c381ba971fe4ad7d3b3760292ad7d221f85e0d5ad0f0b8d8885fdb1",
+    "job_observer.py":"159133dd4b09a6abb0560dc05711ca7d19ea9489518ae7091fe6b5386b2462d0",
+    "qa_contract.py":"75afc74bf8b038c2c226a68a402879b33bebef493360c6df5fdd551e5bb3a236",
 }
 
 

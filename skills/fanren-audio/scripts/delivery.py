@@ -6,6 +6,7 @@ records. A reviewer supplies these inputs and the separately published MP3 hash.
 """
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
@@ -19,28 +20,36 @@ else:
 
 def _selection(profile, script, accepted):
     scope = profile["scope"]
+    items = profile["items"]
     if (profile["usage"] != "qa-only" or scope["local_only"] is not True or
-            scope["max_total"] != 3 or len(accepted) != 3):
-        audio.fail("expected three locally approved QA takes")
+            type(scope["max_total"]) is not int or not items or
+            scope["max_total"] != len(items) or len(accepted) != len(items)):
+        audio.fail("expected all locally approved QA takes")
     audio.check_hash(script, profile["script"])
     source = audio.read_json(script)
-    items = profile["items"]
+    turns = {t["id"]:t for t in source["turns"]}
+    contracts = {s["turn_id"]:s for s in profile["slots"]}
     if (source.get("production_authorized") is not False or
-            [t["id"] for t in source["turns"]] != ["QA101", "QA102"] or
-            [(t["turn_id"], t["variant"], t["prior"]) for t in items] !=
-            [("QA101", "v1", None), ("QA102", "v1", None), ("QA102", "v2", 1)]):
-        audio.fail("unexpected QA script or revision order")
-    contracts = {s["turn_id"]: s for s in profile["slots"]}
-    if len(contracts) != 2 or len(profile["slots"]) != 2:
-        audio.fail("expected exactly two voice contracts")
+            (source["episode_id"],source["script_version"]) != (profile["episode"],profile["version"]) or
+            not turns or len(turns)!=len(source["turns"]) or len(contracts)!=len(profile["slots"]) or
+            turns.keys()!=contracts.keys() or
+            [i["turn_id"] for i in items if i["prior"] is None]!=list(turns)):
+        audio.fail("unexpected QA script or voice contract order")
+    latest = {}
+    for i,item in enumerate(items):
+        name, prior = item["turn_id"], item["prior"]
+        if (not all(re.fullmatch(r"[A-Za-z0-9_-]{1,80}",v) for v in (name,item["variant"])) or
+                name not in turns or (prior is not None and
+                (type(prior) is not int or prior!=latest.get(name) or item["seed"]!=items[prior]["seed"]))):
+            audio.fail("invalid take or revision chain")
+        latest[name] = i
     takes, slots = [], []
     for i, (item, record) in enumerate(zip(items, accepted)):
-        turn = source["turns"][min(i, 1)]
+        turn = turns[item["turn_id"]]
         clip = contracts[turn["id"]]
         if (item["text_sha256"] != audio.textsha(turn["text"]) or
                 item["character_id"] != turn["character_id"] or
-                any(item[k] != clip[k] for k in ("character_id", "text_sha256", "voice_version")) or
-                (i == 2 and item["seed"] != items[1]["seed"])):
+                any(item[k] != clip[k] for k in ("character_id", "text_sha256", "voice_version"))):
             audio.fail("changed voice, seed or frozen line")
         refs = [UUID(record[k]) for k in ("receipt_review", "artifact_review", "acceptance")]
         if (record["issue"] != scope["issue"] or record["decision"] != "accepted" or
@@ -54,14 +63,17 @@ def _selection(profile, script, accepted):
                     execution=audio.require_text(record["execution"], "execution"),
                     receipt_ref=audio.require_text(record["receipt_ref"], "receipt"),
                     receipt_review=record["receipt_review"], review_ref=record["artifact_review"],
-                    adoption_ref=record["acceptance"], selected=i != 1)
+                    adoption_ref=record["acceptance"], selected=i == latest[turn["id"]])
         takes.append(take)
         if take["selected"]:
             slots.append(dict(take, character_id=item["character_id"], text_sha256=item["text_sha256"],
                               voice_version=item["voice_version"], stage="adopted", source_ref=take["execution"],
                               contract_sha256=audio.require_hash(clip["contract_sha256"], "voice contract")))
-    if any(len({t[k] for t in takes}) != 3 for k in ("sha256", "execution")):
+    if (any(len({t[k] for t in takes}) != len(items) for k in ("sha256", "execution")) or
+            len({t["artifact"].casefold() for t in takes})!=len(items)):
         audio.fail("duplicate take or execution")
+    selected = {slot["turn_id"]:slot for slot in slots}
+    slots = [selected[name] for name in turns]
     return dict(schema=audio.SCHEMA, scope=profile["usage"], episode_id=profile["episode"],
                 script_version=profile["version"], script_sha256=profile["script"],
                 script_review_ref=profile["script_review_ref"], freeze_ref=profile["inputs"],
@@ -80,8 +92,10 @@ def _check(script, manifest, takes, out, mp3_sha256):
     path = out / "audio-manifest.json"
     if path.read_bytes() != _encode(manifest):
         audio.fail("manifest differs from the independent selection")
-    # handoff checks the two selected originals; also check the superseded take.
-    audio.pcm16(out / takes[1]["artifact"], rate=24000, expected_hash=takes[1]["sha256"])
+    # Handoff verifies selected audio. Check every superseded take too.
+    for take in takes:
+        if not take["selected"]:
+            audio.pcm16(out / take["artifact"], rate=24000, expected_hash=take["sha256"])
     result = audio.station(SimpleNamespace(
         action="handoff", script=script, turns_sha256=manifest["script_sha256"],
         manifest=path, manifest_sha256=audio.sha256(path), output_dir=out / "audio",

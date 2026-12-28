@@ -1,6 +1,13 @@
-# Win 本机音频入口 · 416
+# Windows 本机配音工具与历史核账
 
-制作和监控均在音频岗的 `fanren-audio` 内。宿主提供受保护解释器、身份与原账适配。写者只能操作自己的 work。0.6.1 仅在启动器与工作进程核身期间限制为两个进程。核身后允许同一 Job 内的依赖探测，保留内存、超时和关闭清退限制，退出核实进程身份、退出码和零残留。按原号和实际生成调用防重。安装本身不授权恢复生产。监控记录是技术证据，不能替代原生账证、独立听验或父级核收。
+## 0.7.0 离线候选
+
+生产和独验须取同一项目提交。配音岗取得受管生产包，质量岗只取核验摘录和已授权原件。发行记录分别核对 Git 提交、原包摘要、派生包摘要及独验摘录摘要。旧实装和停令不随仓库更新。下列构建和演练不启动模型。
+
+- 每次派工由父级提供冻结输入、独立摘要与原卡选版。Guard 核验身份、授权、撤权和原号消费。按角色发放入口，禁止跨岗借用。
+- 桥接程序持有原启动句柄，挂起时加入 Windows Job，核实子进程后再准入。撤权查询异步执行，资源检查不等待网络。硬超时与关闭清退保留。删除独立看护线程、文件心跳、启动器文件放行、退出文件等待和客户端回填等待。
+- 唯一进程终态在 `work/monitor/<槽>/terminal`。它与同号的 `final` 和客户端账本分别证明进程、结果与送达。核收校验原身份、请求摘要、退出码、调用次数、零残留和 WAV 摘要，仍需原卡三项独立回证。新件不再生成或等待 .process。
+- Run 的标准错误流只作排障。started、completed、failed 关联执行号，标准输出仅承载业务响应。日志失效不撤销原件。原号有未决就不再生产。旧卡不使用新程序补签或重建账本。
 
 GPU 是共享硬件。配音岗独占配音工具的生产调用权。Qwen 互斥锁只协调同一工具的作业，不预留整块显卡。按可用显存核本次预算，发生争用再协调。
 
@@ -21,16 +28,16 @@ python3 -B deployment/fanren-audio/test_local_release.py --build-only
 
 在项目仓同级准备完整的 [workflow-by-multica 仓库](https://github.com/CF-FE/workflow-by-multica/tree/79609ad176fb8d94e57d13cb67355fcafedf75a5/authorization)。416 离线构建从本地 Git 读取该提交的 Guard 原件，保留原发行摘要，不用视觉服务的新客户端覆盖配音。test_inspect416.py 另按同级工作树验证当前 Guard 协议。
 
-在 deployment/fanren-audio 执行，所有路径取物理绝对路径。Skill 源必须为 CF-FE/fanren-work 的 skills/fanren-audio 同提交的候选源文件（当前 0.6.3 仅限离线验证），排除本机缓存和 .DS_Store。用 local_release.skill_pin 核对 local_release.SKILL。取包器 --help 成功不证明能生成，原包 RELEASE=None。本工具保留上游为输入，另建本机候选，在派生包中绑定受保护解释器、桥和客户端摘要，不覆盖 Git、缓存或现役。禁止把派生包冒作原 pin。
+在 deployment/fanren-audio 执行，所有路径取物理绝对路径。Skill 源必须为 CF-FE/fanren-work 的 skills/fanren-audio 同提交的候选源文件（当前 0.7.0 仅限离线验证），排除本机缓存和 .DS_Store。用 local_release.skill_pin 核对 local_release.SKILL。取包器 --help 成功不证明能生成，原包 RELEASE=None。本工具保留上游为输入，另建本机候选，在派生包中绑定受保护解释器、桥和客户端摘要，不覆盖 Git、缓存或现役。禁止把派生包冒作原 pin。
 
-输入 SITE 由受权维护方独立交付。site.json 的 SHA-256 从独立回证取。字段如下。
+PROFILE 是父级冻结的同版任务 JSON，PROFILE_SHA 从已审核记录独立取得。assignment-policy.json 限定项目、专岗、审核身份、模型和退役卡。仅受信维护人可改策略。新卡不改源码，输出 assignment 供核对 DSH 限时绑定。输入 SITE 由受权维护方独立交付。site.json 的 SHA-256 从独立回证取。字段如下。
 
 - principals 只含 writer。supervisor 是沿用原工单的监控标识，不是第二个登录账户。看护账户、S4U 任务、跨身份句柄授权及跨机桥均已退役。
 - launcher 固定为 C:/ProgramData/FanrenAudioRuntime416/venv/Scripts/python.exe，interpreter、bridge_python 填其实际基础解释器映像，使用 Win 进程读回的规范绝对路径。pins 按 launcher、interpreter、bridge_python、cert.pem、endpoint.json、quant_factory.py 逐项填已核 SHA-256。后三份为 SITE 同名受信原件，不接受业务岗上传替代。无密钥、令牌输入。模型和工具仍按 managed_voice.load_context 的原路径与原 pin 校验。
 - 维护端先验源码与 SITE，执行下列命令。OUT 是新目录。输出的 manifest、skill 及 files 必须独立取件复核；实际绑定改变字节，审完后才允许安装。manifest.json 自身摘要为 MANIFEST。现场参数缺失不得用测试值。禁止手改程序常量。
 
 ```sh
-python -B -I -S local_release.py build "$SKILL" "$SITE" "$OUT" "$SITE_SHA"
+python -B -I -S local_release.py build-assignment "$PROFILE" "$PROFILE_SHA" "$SKILL" "$SITE" "$OUT" "$SITE_SHA"
 python -B -I -S local_release.py verify "$OUT" "$MANIFEST"
 ```
 
@@ -40,13 +47,7 @@ Win 有权维护人在受保护暂存目录先独立核 maintain.ps1 与 manifes
 .\maintain.ps1 -Action Install -Expected $Manifest
 ```
 
-固定根 `C:\ProgramData\FanrenAudioLocal`。Install 仅用于新装，不覆盖存量目录。存量更新先停新、核原件和账，再按独审清单更新程序，读回每项摘要与原账锚。禁止重建 attempts 表或覆盖已交付版本。原卡指定入口时用受保护解释器直接调用 Skill。
-
-## QA201 独立验收
-
-CLOU-426 单独使用 0.6.2、profiles/426.json 和 `C:/ProgramData/FanrenAudioQA426`。构建用 `local_release.py build-assignment 426 "$SKILL" "$SITE" "$OUT" "$SITE_SHA"`。同一套运行时只读复用，任务、工作目录、账本与授权全部独立。默认 build 仍选择 416，禁止用于本次验收。
-
-配音岗先在原生 Run 核验 status。仅 ready 时执行一次 produce，核对自动回传、监控终态和原件。下游未收到响应时，只能在同 Run 用 audio.py receipt --operation 加原执行号恢复。核对前后票据、消费、报告与实物，禁止补写或重放。原 QA101 停令保持。
+新根由原卡 UUID 唯一派生，禁止覆盖存量。按独立摘要复验 Prepare 的索引、七件凭据和三份业务输入。未完成受管验权、独验与岗位权限核对前不得生产。
 
 ### Windows 新装权限验收
 
@@ -57,7 +58,9 @@ CLOU-426 单独使用 0.6.2、profiles/426.json 和 `C:/ProgramData/FanrenAudioQ
 3. 由原岗在工作目录先执行 status。DSH 初次写入 work 的受限权限不一定传播到已存在的 gate.sqlite3 与 monitor。若 check_workspace 拒绝，先核 Run 已退出、Guard 零票零执行、库零尝试无停标。核对 work 仅有一个 DSH 受限 SID、掩码 0x110156 且可继承。仅当两子项无独立规则且未重定向时，维护端可对这两项刷新继承。还须单独检查强制完整性标签。若 work 已由 DSH 标为低完整性，确认预建库与 monitor 同级，后者带子目录和文件继承。仅刷新 DACL 不会同步标签。复核库的 SHA256、文件身份与受限权限，再以新 Run 预检。禁止复制其他工作目录的 SID 或放宽受保护目录。
 4. 领用或生成出现任何在途、未决或已耗记录，停止上述新装处理，按原号核账。不得重建账本。
 
-### QA201 现场结果和后续候选
+## QA201 历史实装
+
+CLOU-426 使用项目提交 7b332d3 构建，目录为 `C:/ProgramData/FanrenAudioQA426`。沿历史发行只读核对，默认构建命令和按卡号构建入口均已退役。
 
 [原岗回报](http://10.207.56.3:3000/cloud-work/issues/CLOU-426#comment-01a2bb92-0915-710e-be15-31b4ca0cbed3) 中 status 已就绪，dispatch 退出成功后客户端解析标准输出失败。Guard 领用与生成各消费、报告一次。实物 3.92 秒，与 final 和 terminal 一致。本地唯一尝试行缺 wav 和 receipt，缺 0.process，同号 unknown 和停令保留。未进入同 Run 只读恢复，禁止重放、补签或据此核收。
 
@@ -87,28 +90,17 @@ CLOU-427 另用项目提交 `f1ac8e2` 的 0.6.2 修复版、profiles/427.json �
 
 隔离副本在原双进程限制下完成离线导入，确认 Qwen 来自该副本、CUDA 构建 12.8、SoX 未加载、退出码 0。受保护发行未更换。实岗首次异常未回传，不能只凭隔离复现推定实岗首因。验证不读取权重或生成音频。宿主导入成功不证明实际岗位生成通过。保留原程序、模型、权限、进程限制及业务停令。
 
-## 每项准备与本人入口
+## 异常成果只读回收
 
-1. 沿原受管输入核 profiles/416.json 和同版脚本、验收清单、逐项内容。QA101 Vivian 与 QA102 Ryan 分别 recording.produce 一次，仅 QA102 v2 recording.rework 一次，原词同声线同种子仅延长指定停连。必须有前版原音与核收依据。三次合计上限，不借正片额度，不克隆、发布或入库。最晚北京时间 2027-01-02 22:10 或更早现权截止。
-2. 仅实际写者 416 本人在获准 Run 用原生工具。固定 subject 的 operation_id 为 QA-AUDIO-01/轮号/版本/generate_custom_voice；版本按 qa416.material 与 managed_voice.Job.subject 的完整 unit、冻结及领用版本重建。合同、参数、授权和先前 WAV 必须确证。原生 question、同卡有权答复、bind、独审及必要 claim 分别核实。仅使用原生算出的执行号。安装包带未修改的 native_qualification.py、policy.py、reply_client.py、guard_writer.py；含糊答复拒绝，不自动采纳建议，不调用第三方语义服务。
+原 Run 在途时仅按原号查询。原 Run 结束后，由当前有读权的维护方核实目录已停写、无在途写者和数据库旁文件，从受保护原目录只读核账。不复制或移动原库，不使用他人的 Run 身份。脚本不提供额外访问权。
 
-```powershell
-$R='C:\ProgramData\FanrenAudioLocal'
-$P='C:\ProgramData\FanrenAudioRuntime416\venv\Scripts\python.exe'
-& $P -B -I "$R\program\runtime_local.py"
-& $P -B -I "$R\program\native_qualification.py" question auto QA-AUDIO-01 --action $Action --subjects $Subjects --terms $Reviewer 1 $From $Until
-& $P -B -I "$R\program\native_qualification.py" bind auto QA-AUDIO-01 --action $Action --subjects $Subjects
+```sh
+python3 -IBS recover.py "$HOME_DIR" --issue "$ISSUE" --run "$RUN" --operation "$OP" \
+  --contract-sha256 "$CONTRACT_SHA" --guard "$EXPORT" --guard-sha256 "$EXPORT_SHA" \
+  --wav-sha256 "$WAV_SHA"
 ```
 
-3. 派工前父级冻结原料。受保护交接执行 `maintain.ps1 -Action Prepare -InputPath $Inputs -Expected $IndexSha`。索引含 issue、slot、operation 和七件摘要，另核脚本、计划与内容。正常备料用新 Job，禁止预填 Run 或覆盖旧件。原号续办不再 Prepare。就绪目录按原生成号唯一。未领用且已核旧 Run 结束、双号有效未用、无异常，才可由本人新 Run 临用同一份备料。
-4. 配音岗在受派 work 使用同一入口。可先查 status，produce 自动核本人身份、工作区、原账、模型和双号，按已定槽位完成一次领用及制作或返修。出现错误、已有领用、未知或失联立即停新，凭原号对账。禁止拆步重放或替换身份。
-
-```powershell
-$Station="$R\skill\scripts\station.py"
-& $P -I -B $Station produce
-```
-
-三槽均核收后由配音岗执行 `deliver`。质量岗用 `verify --mp3-sha256 $Digest` 独立核验，摘要从交件取得。技术核验通过仍需独听和父级核收。
+HOME_DIR 指向 tasks 下原卡目录。合同与 Guard 导出摘要均从工作目录外的可信来源取得。导出为 JSON 数组，字段沿用原号只读记录 issue、scope、action、execution、run、report_run、used_at、committed_at、reported_at。缺独立音频摘要时省略最后一个选项，仅报告本地一致性。核对退出码及 evidence_only 的 missing、stopped、unknown_marker、unresolved 和 independently_pinned。查询成功不代表交付成功，缺证仅供隔离审查。错号、错卡、摘要冲突、热库均拒绝。QA101 跨 Run 的历史补账仍按原发行追溯。
 
 ### 只读否决复现
 
@@ -129,18 +121,22 @@ test_inspect416.py 用真实 authority.authorize、协议、适配器和判定�
 
 每个在办进程独立固定快照版本，inspect 版本不与 prepare 版本混用。新操作不从已耗状态恢复。任何额外原因、信号、失联、跨版本或阶段矛盾均停。真实 SQL、网络、出票与消费未运行。
 
-### 监督与回退
+### 核收与回退
 
-内置线程通过原始句柄核对挂起进程、命令、受限 Job、退出及实际 WAV，证据在 work/monitor。0.claim 与监控记录均不授予新执行权。质量岗独听后由父级核收，受保护交接沿 `maintain.ps1 -Action Accept` 导入原卡三项回证。异常先 Status 核账，已撤销的任务用 Rollback 封停并保留原件。旧版本仅用于追溯。
+质量岗独听后由父级核收。受保护交接沿 `maintain.ps1 -Action Accept` 导入原卡三项回证。异常停新，按原号查账。回退保留原件、绑定、停令和已用额度。
 
-## 独审离线复验
+## 无模型复验
 
-从本仓 skills/fanren-audio 导出与 local_release.SKILL 一致的目录作为 SKILL。DATA 仅含 416 三份 JSON 数据，TMP 为私有空目录。Mac 执行以下命令。
+从项目仓根目录执行，依赖同级 workflow-by-multica 的指定 Git 原件。默认不读取旧业务数据。旧件重建用例无私有原料时跳过。
 
 ```sh
-for suite in test_host416.py test_qa416.py test_local_release.py test_inspect416.py; do
-  sandbox-exec -p '(version 1)(allow default)(deny network*)' /usr/bin/env -i TMPDIR="$TMP" /Users/ghy/.venvs/fanren-skills/bin/python -B -I -S "$suite" "$SKILL/scripts/qa_client.py" "$DATA/416-inputs.json" || exit 1
-done
+python3 -B -m unittest discover -s skills/fanren-audio/tests
+python3 -IB -m unittest discover -s deployment/fanren-audio -p test_return_path.py
+python3 -IBS deployment/fanren-audio/test_recover.py
+python3 -IBS deployment/fanren-audio/test_host416.py skills/fanren-audio/scripts/qa_client.py
+python3 -B deployment/fanren-audio/test_local_release.py --build-only
+python3 -IB deployment/fanren-audio/test_inspect416.py
+python3 -B -m unittest discover -s deployment/dsh-ops -p test_fanren_skill_read.py
 ```
 
-Guard 测试使用真实判定及合成原生数据，其余测试以临时 SQLite、模拟调度与句柄及合成站点元数据验证程序分支。离线套件不验证真实 Windows 任务、ACL、清退、登记、权重、模型导入、音频或独听。现场参数和派生包摘要仅在实际受信输入到件后核定。
+Windows 在隔离空目录中用 venv 的 python.exe -IB 分别运行 test_job_drill.py 和 test_launcher_drill.py。只需同级 trusted_take.py、monitor.py 和 supervisor/job_observer.py。使用合成子进程、资源读数和撤权信号。不得把测试通过视作真实 Guard、模型、岗位或业务交付验收。

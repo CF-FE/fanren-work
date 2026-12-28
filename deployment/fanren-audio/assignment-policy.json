@@ -1,0 +1,19 @@
+{
+  "scope": {
+    "workspace": "e25be43b-82b6-419d-9085-bb5c5700b1af",
+    "project": "be3d81b3-9bbd-4b58-98f6-6180911cea96",
+    "agent": "956acca2-b8a6-4c52-92fa-3718de77abb7",
+    "reviewer": "ebe008e0-c3bf-455a-856c-453dcd34d0bd",
+    "model": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+    "language": "中文",
+    "engine": "CustomVoice",
+    "cost": 0,
+    "local_only": true
+  },
+  "lead": "24b84d8a-54b6-4a42-8bf1-221ee61930cd",
+  "retired_issues": [
+    "01a2b2bc-36e1-7b75-bd2b-3f8e455458dd",
+    "01a2bb60-2a1a-7b99-89b9-9d3d8e8b5099",
+    "01a2bb99-c150-7346-8e5b-17140b105aac"
+  ]
+}

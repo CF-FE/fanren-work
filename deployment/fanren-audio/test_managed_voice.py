@@ -68,6 +68,10 @@ class Managed(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 self.job.publish_local(self.ctx,"slot",frozen)
 
+    def test_no_cross_run_carry(self):
+        with patch.dict(self.job.ticket,previous_claim="historical"),self.assertRaises(ValueError):
+            self.job.parent("slot")
+
     def test_no_direct_launch_or_worker_without_confirmed_parent(self):
         for field in self.receipt:
             with self.subTest(field=field), patch.dict(self.receipt,{field:"other"}):
