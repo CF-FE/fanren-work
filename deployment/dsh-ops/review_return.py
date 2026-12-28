@@ -95,8 +95,8 @@ def main():
     if state == "missing" and a.recover:
         if read("issue", "runs", a.issue, "--active"):
             raise RuntimeError("active run, reconcile first")
-        body = (f"[@凡人项目负责人](mention://agent/{a.owner}) 请只读核收本帖听核回件 {a.receipt}，"
-                "用 audio_return.py 核原号和既有进度，未记才补记。不得重听、录制、领额、代签或另行派工。")
+        body = (f"[@凡人项目负责人](mention://agent/{a.owner}) 请核收本帖听核回件 {a.receipt}，"
+                "沿原卡和原登记号核对在途、回执及已记进度。仅在原授权内补记缺项并读回，结果不明先对账。不得重听、录制、领额、代签或另行派工。")
         result = read("issue", "comment", "add", a.issue, "--parent", a.receipt,
                       "--idempotency-key", key, "--content", body)
         current = read("issue", "comment", "list", a.issue, "--thread", a.receipt, "--full")

@@ -76,6 +76,11 @@ class Recovery(unittest.TestCase):
             main()
             main()
         self.assertEqual(len(keys), 1)
+        body = self.comments[-1]["content"]
+        self.assertNotIn(".py", body)
+        self.assertIn("原登记号", body)
+        self.assertIn("结果不明先对账", body)
+        self.assertIn("不得重听、录制、领额、代签或另行派工", body)
 
     def test_original_omp_assignment_and_recovered_return(self):
         import json

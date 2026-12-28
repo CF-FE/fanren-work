@@ -37,14 +37,19 @@ class VisualWriter(unittest.TestCase):
         self.enterContext(patch.object(writer, "STATE", self.home / "receipts"))
         self.enabled = self.home / "enabled"
         self.enabled.write_text("417")
+        self.enterContext(patch.object(writer, "ADMIN_UID", self.enabled.stat().st_uid))
         self.key = "sk-" + uuid4().hex
         keyfile = self.home / "openai.key"
         keyfile.write_text(self.key)
         keyfile.chmod(0o400)
         self.job = dict(card="417", revision="r1", mode="generate", prompt="山间一盏灯")
         self.task, self.token = str(uuid4()), "mat_" + "0" * 40
-        self.actor = dict(task=self.task, workspace=ai.WORKSPACE, project=ai.PROJECT,
-                          issue=ai.CARDS["417"][0], agent=ai.VISUAL)
+        self.site = ai.validate_registry(dict(schema=1, workspace=str(uuid4()), project=str(uuid4()),
+                    agent=str(uuid4()), cards={"417": [str(uuid4()), "QA-VIS-01"]}))
+        self.enterContext(patch.object(ai, "registry", return_value=self.site))
+        self.enterContext(patch.object(writer, "registry", return_value=self.site))
+        self.actor = dict(task=self.task, workspace=self.site["workspace"], project=self.site["project"],
+                          issue=self.site["cards"]["417"][0], agent=self.site["agent"])
         approval = uuid4()
         scope = "native_" + approval.hex
         self.rule = dict(self.actor, action=ai.ACTION, adapter="external_effect", id=scope,
@@ -60,7 +65,7 @@ class VisualWriter(unittest.TestCase):
 
     def bind(self):
         subject, self.execution, _, _ = ai.freeze(self.job)
-        self.assertEqual(self.execution, writer.guard.operation(ai.ACTION, subject, ai.PROJECT))
+        self.assertEqual(self.execution, writer.guard.operation(ai.ACTION, subject, self.site["project"]))
         self.rule["executions"] = [self.execution]
 
     def request(self, token, payload):
@@ -87,8 +92,36 @@ class VisualWriter(unittest.TestCase):
                     result="prepared" if prepared else "committed", version="a" * 64,
                     ticket=self.ticket if prepared else None)
 
+    def test_registration_is_data_only(self):
+        for change in (dict(cards={}), dict(schema=2), dict(enabled=True), dict(cards={"..": [str(uuid4()), "12-03"]}),
+                       dict(cards={"777": [str(uuid4()), "../escape"]})):
+            with self.assertRaises(ValueError):
+                ai.validate_registry(dict(self.site, **change))
+        with self.assertRaises(KeyError):
+            ai.freeze(dict(self.job, card="777"))
+        additional = dict(self.site, cards={"777": [str(uuid4()), "12-03"]})
+        subject = ai.freeze(dict(self.job, card="777"), ai.validate_registry(additional))[0]
+        self.assertEqual(subject["resource"], "12-03")
+        self.submit.assert_not_called()
+
     def call(self, command="submit"):
         return writer.dispatch(command, self.task, self.token, self.job)
+
+    def test_rebound_actor_cannot_read_old_receipts(self):
+        self.call()
+        other = str(uuid4())
+        with patch.dict(self.actor, agent=other), patch.dict(self.site, agent=other):
+            for command in ("usage", "recover"):
+                with self.assertRaises(PermissionError):
+                    self.call(command)
+        self.assertEqual(self.submit.call_count, 1)
+
+    def test_changed_registration_stops_send(self):
+        changed = dict(self.site, project=str(uuid4()))
+        with patch.object(writer, "registry", side_effect=[self.site, self.site, changed]):
+            with self.assertRaises(PermissionError):
+                self.call()
+        self.submit.assert_not_called()
 
     def test_identity_before_access(self):
         for field in self.actor:

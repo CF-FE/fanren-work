@@ -12,30 +12,48 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import guard_writer as guard
 import image_transport
-from visual_ai import ACTION, CARDS, LIMIT, PROJECT, SOCKET, VISUAL, WORKSPACE, canonical, digest, freeze, png
+from visual_ai import ACTION, LIMIT, SOCKET, registry, canonical, digest, freeze, png
 
 HOME = Path("/Library/Application Support/FanrenVisual")
 STATE = HOME / "receipts"
+ADMIN_UID = 0
 
 
-def identity(task, token, card):
+def identity(task, token, card, site):
     if str(UUID(task)) != task or not re.fullmatch(r"mat_[0-9a-f]{40}", token):
         raise PermissionError("missing native identity")
     result = guard.request(token, dict(mode="resolve", task=task, action=ACTION))
     actor = result["actor"]
-    expected = dict(task=task, workspace=WORKSPACE, project=PROJECT, agent=VISUAL, issue=CARDS[card][0])
+    expected = dict(task=task, workspace=site["workspace"], project=site["project"],
+                    agent=site["agent"], issue=site["cards"][card][0])
     if (result["path"] != "enforced" or result["minimum"] < 2 or result["action"] != ACTION
             or any(actor[k] != v for k, v in expected.items())):
         raise PermissionError("wrong scope")
     return actor, token, result["bindings"]
 
 
-def usage(card):
+def check_owner(record, site, card):
+    subject = record["subject"]
+    owner = record.get("agent")
+    if owner is None:
+        # Pre-registry receipts have no agent. Never infer that field from the new caller.
+        legacy = HOME / "legacy-owner"
+        if legacy.is_symlink() or legacy.stat().st_uid != 0 or legacy.stat().st_mode & 0o022:
+            raise PermissionError("legacy owner unverified")
+        owner = legacy.read_text().strip()
+    if (owner != site["agent"] or subject["project_id"] != site["project"]
+            or subject["workspace_id"] != site["workspace"]
+            or [subject["issue_id"], subject["resource"]] != site["cards"][card]):
+        raise PermissionError("receipt belongs to another registration")
+
+
+def usage(card, site):
     totals = dict(input_tokens=0, output_tokens=0, total_tokens=0)
     unknown, records = [], []
     for folder in sorted((STATE / card).glob("*")):
         file = folder / "receipt.json"
-        receipt = json.loads(file.read_bytes()) if file.exists() else {}
+        receipt = json.loads(file.read_bytes())
+        check_owner(receipt, site, card)
         counts = receipt.get("usage")
         records.append(dict(execution=folder.name, usage=counts))
         if counts is None:
@@ -48,11 +66,12 @@ def usage(card):
 
 def dispatch(command, task, token, job):
     card = job["card"]
-    context = identity(task, token, card)
+    site = registry()
+    context = identity(task, token, card, site)
     if command == "usage":
-        return usage(card)
-    subject, execution, frozen, args = freeze(job)
-    if execution != guard.operation(ACTION, subject, PROJECT):
+        return usage(card, site)
+    subject, execution, frozen, args = freeze(job, site)
+    if execution != guard.operation(ACTION, subject, site["project"]):
         raise PermissionError("execution mismatch")
     folder = STATE / card / execution
     receipt = folder / "receipt.json"
@@ -62,7 +81,9 @@ def dispatch(command, task, token, job):
             raise FileExistsError("recover by execution only")
         # No default grants. Root enables a single card after its stop is lifted.
         def enabled():
-            if (HOME / "enabled").read_text().strip() != card:
+            flag = HOME / "enabled"
+            if (registry() != site or flag.is_symlink() or not flag.is_file()
+                    or flag.stat().st_uid != ADMIN_UID or flag.stat().st_mode & 0o022 or flag.read_text().strip() != card):
                 raise PermissionError("stopped")
         enabled()
         keypath = HOME / "openai.key"
@@ -76,7 +97,7 @@ def dispatch(command, task, token, job):
             if actual != execution:
                 raise PermissionError("execution drift")
             folder.mkdir(parents=True, exist_ok=False, mode=0o700)
-            record = dict(execution=execution, subject=subject, frozen=frozen, task=task,
+            record = dict(execution=execution, agent=site["agent"], subject=subject, frozen=frozen, task=task,
                           approval=approval, review=review, usage=None, status="unknown")
             def save():
                 tmp = folder / "receipt.tmp"
@@ -96,6 +117,7 @@ def dispatch(command, task, token, job):
     elif command != "recover":
         raise ValueError("unknown command")
     record = json.loads(receipt.read_bytes())
+    check_owner(record, site, card)
     if record["subject"] != subject or record["execution"] != execution:
         raise ValueError("receipt mismatch")
     result = dict(receipt=record)

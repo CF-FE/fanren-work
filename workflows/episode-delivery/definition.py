@@ -90,14 +90,12 @@ def validate_input(data, task):
     validate_identity(data["acceptor"], owner=True)
     artifact_bytes(data["owner_plan"])
     mode = data.get("mode", "ADOPT_EXISTING")
-    require(mode in ("ADOPT_EXISTING", "PREPARE_NEW"), "unsupported dispatch mode")
-    if mode == "ADOPT_EXISTING":
-        require(isinstance(data["native_turn_id"], str) and data["native_turn_id"].strip(), "missing original native turn")
-        verify_dispatch(data["existing_dispatch"], data["executor"])
-    else:
-        require("existing_dispatch" not in data and "native_turn_id" not in data,
-                "new preparation cannot claim an existing dispatch")
-        require(Path(data["dispatch_binding_path"]).is_absolute(), "dispatch binding path must be absolute")
+    require(mode == "ADOPT_EXISTING" and data["deliverable_kind"] == "episode_delivery",
+            "only previously dispatched final episode deliveries are supported")
+    require(all(data.get("multica", {}).get(key) for key in ("workspace_id", "project_id", "issue_id")),
+            "final acceptance requires the original Multica scope")
+    require(isinstance(data["native_turn_id"], str) and data["native_turn_id"].strip(), "missing original native turn")
+    verify_dispatch(data["existing_dispatch"], data["executor"])
     return {
         "mode": mode, "task_id": task, "unit_id": data["unit_id"],
         "contact_ref": data["contact_ref"], "executor": data["executor"],
@@ -106,8 +104,8 @@ def validate_input(data, task):
         "due_at": data["due_at"], "scope": data["scope"], "inputs": data["inputs"],
         "deliverable_kind": data["deliverable_kind"], "deliverables": data["deliverables"],
         "acceptor": data["acceptor"], "prior_refs": data["prior_refs"],
-        "business_accepted": False, "requires_native_binding": mode == "PREPARE_NEW",
-        "dispatch_required": None if mode == "PREPARE_NEW" else False,
+        "business_accepted": False, "requires_native_binding": False,
+        "dispatch_required": False,
     }
 
 
@@ -133,6 +131,7 @@ def validate_result(data, manifest, action_id):
     require(isinstance(manifest["summary"], str) and manifest["summary"].strip(), "missing result summary")
     if manifest["status"] != "DELIVERED":
         return False
+    # Old, already collected results still need their original binding proofs.
     if data.get("mode", "ADOPT_EXISTING") == "PREPARE_NEW":
         binding = json.loads(Path(data["dispatch_binding_path"]).read_bytes())
         native_turn = validate_binding(data, binding, action_id)
@@ -173,8 +172,8 @@ def verify_owner_claim(record, identity):
 
 def prepare(root, run):
     prepared = validate_input(run["input"], run["task"])
-    prepared["entrypoint_sha256"] = hashlib.sha256(
-        (Path(root) / "scripts" / "episode_delivery.py").read_bytes()).hexdigest()
+    # The checkpoint already pins the exact workflow.py + definition.py pair.
+    prepared["source_sha256"] = run["source_sha256"]
     return prepared
 
 
@@ -212,7 +211,7 @@ DEFINITION = {'version': 1,
  'start': 'prepare',
  'steps': {'prepare': {'kind': 'program', 'operation': 'prepare', 'next': 'native_handoff'},
            'native_handoff': {'kind': 'handoff',
-                              'instruction': '沿prepare中的显式目标处理：ADOPT_EXISTING只收原动作；PREPARE_NEW由原协调员唯一派发本handoff并绑定实际原生回执。完整结果及工件核清才收件，阻塞只记录进度。',
+                              'instruction': '仅核收已绑定的原生交付，不再派发。完整结果及工件核清才收件，阻塞只记录进度。',
                               'next': 'verify_result'},
            'verify_result': {'kind': 'program',
                              'operation': 'verify_result',

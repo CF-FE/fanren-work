@@ -8,16 +8,44 @@ from pathlib import Path
 import re
 import socket
 import sys
-from uuid import uuid5, NAMESPACE_URL
+from uuid import UUID, uuid5, NAMESPACE_URL
 
 from PIL import Image
 from image_transport import SETTINGS
 
-WORKSPACE = "e25be43b-82b6-419d-9085-bb5c5700b1af"
-PROJECT = "be3d81b3-9bbd-4b58-98f6-6180911cea96"
-VISUAL = "8c280b56-30dc-4cd5-b6a4-60e802d185f0"
-CARDS = {"417": ("01a2ba4a-152d-75ca-9538-373a5098694f", "QA-VIS-01"),
-         "346": ("01a2b202-a3fb-7e05-bb11-bd36e935c655", "12-02")}
+REGISTRY = Path("/Library/Application Support/FanrenVisual/cards.json")
+
+
+def validate_registry(data):
+    if (set(data) != {"schema", "workspace", "project", "agent", "cards"}
+            or type(data["schema"]) is not int or data["schema"] != 1
+            or not data["cards"] or not isinstance(data["cards"], dict)):
+        raise ValueError("unsupported visual registration")
+    ids = [data[k] for k in ("workspace", "project", "agent")]
+    for card, pair in data["cards"].items():
+        if (not re.fullmatch(r"[1-9][0-9]{0,8}", card) or not isinstance(pair, list)
+                or len(pair) != 2 or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", pair[1])):
+            raise ValueError("invalid card or resource")
+        ids.append(pair[0])
+    if len(set(ids)) != len(ids) or any(str(UUID(i)) != i or not UUID(i).int for i in ids):
+        raise ValueError("ambiguous identity")
+    return data
+
+
+def registry():
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise ValueError("duplicate field")
+        return dict(pairs)
+    if REGISTRY.resolve(strict=True) != REGISTRY or not REGISTRY.is_file():
+        raise PermissionError("missing trusted registry")
+    for p in (REGISTRY.parent, REGISTRY):
+        stat = p.stat()
+        if stat.st_uid != 0 or stat.st_mode & 0o022:
+            raise PermissionError("untrusted registration")
+    return validate_registry(json.loads(REGISTRY.read_bytes(), object_pairs_hook=unique))
+
+
 ACTION = "cover.produce"
 SOCKET = "/Library/Application Support/FanrenVisual/run/writer.sock"
 LIMIT = 32 * 1024 * 1024
@@ -46,8 +74,9 @@ def png(data, mask=False):
     return im
 
 
-def freeze(job):
-    issue, resource = CARDS[job["card"]]
+def freeze(job, site=None):
+    site = registry() if site is None else site
+    issue, resource = site["cards"][job["card"]]
     revision = job["revision"]
     if not re.fullmatch(r"r[1-9][0-9]{0,3}", revision):
         raise ValueError("invalid revision")
@@ -68,9 +97,9 @@ def freeze(job):
             args.append(raw)
     frozen = dict(settings=SETTINGS, mode=job["mode"], prompt_sha256=digest(prompt.encode()),
                   inputs=inputs, format="fanren-visual/1")
-    subject = dict(workspace_id=WORKSPACE, project_id=PROJECT, issue_id=issue, resource=resource,
+    subject = dict(workspace_id=site["workspace"], project_id=site["project"], issue_id=issue, resource=resource,
                    operation_id="/".join([resource, job["mode"], revision]), version=digest(canonical(frozen)))
-    execution = str(uuid5(NAMESPACE_URL, "guard.operation/v1/" + digest(canonical([PROJECT, ACTION, subject]))))
+    execution = str(uuid5(NAMESPACE_URL, "guard.operation/v1/" + digest(canonical([site["project"], ACTION, subject]))))
     return subject, execution, frozen, (prompt, *args)
 
 
@@ -86,7 +115,7 @@ def exchange(data):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["plan", "submit", "recover", "usage"])
-    parser.add_argument("--card", required=True, choices=CARDS)
+    parser.add_argument("--card", required=True, choices=registry()["cards"])
     parser.add_argument("--revision")
     parser.add_argument("--prompt", type=Path)
     parser.add_argument("--base", type=Path)

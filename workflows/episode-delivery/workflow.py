@@ -155,6 +155,24 @@ def advance(db, root, definition, version, operations):
             save_run(db, run)
 
 
+# The last deployed pair before removal of the standalone entrypoint. Never
+# rewrite a checkpoint's version. Keep original final receipts reconcilable.
+PREVIOUS_PAIR = {
+    "dc176827d59746943e2ef52ccaab1732b5b1040acfcc6f2dcbc508040117fdc3",  # LF
+    "b53b15f6889f1ca7f861f01df4418da776c80130111cd81038d9ec5c3e7e58c0",  # CRLF
+}
+
+
+def compatible_acceptance(previous, current):
+    # A later checkout changing either source file must deliberately requalify
+    # these two pairs. Recovery must not silently accept an unknown graph.
+    if previous not in PREVIOUS_PAIR:
+        return False
+    manifest = Path(__file__).with_name("acceptance-pairs.json")
+    require(manifest.resolve(strict=True) == manifest, "redirected compatibility manifest")
+    return json.loads(manifest.read_bytes()).get(previous) == current
+
+
 def read_run(db, version, *, history=False):
     row = db.execute("SELECT data FROM checkpoint WHERE id=1").fetchone()
     require(row is not None, "checkpoint has no run")
@@ -164,7 +182,17 @@ def read_run(db, version, *, history=False):
             "08f49ceee0ee4427769fd78c039fd6fcc3ce23db491316e48e561f6d756133c9",  # Windows CRLF
     }:
         return run  # Prior checkpoints are evidence only. Never dispatch or resume them.
-    require(run["source_sha256"] == version, "workflow source version conflict; restore the original project revision")
+    if run["source_sha256"] in PREVIOUS_PAIR:
+        if history:
+            return run
+        require(compatible_acceptance(run["source_sha256"], version), "unverified acceptance version")
+        # Only the final acceptance path can consume an existing checkpoint.
+        require(run["input"]["deliverable_kind"] == "episode_delivery" and
+                (run["status"], run["step"]) in {("WAITING_DECISION", "owner_acceptance"),
+                                                ("FINISHED", "accepted")},
+                "retired checkpoint is read-only")
+    else:
+        require(run["source_sha256"] == version, "workflow source version conflict; restore the original project revision")
     return run
 
 
@@ -208,7 +236,8 @@ def writer():
 def accept_episode(db, run, args):
     """Final delivery only. The transaction already holds the checkpoint write lock."""
     root, path, source, version = project_code(args.project_root)
-    require(version == run["source_sha256"], "changed delivery workflow")
+    require(version == run["source_sha256"] or compatible_acceptance(run["source_sha256"], version),
+            "changed delivery workflow")
     checks = {"__file__": str(path), "__name__": "definition"}
     exec(compile(source, str(path), "exec"), checks)
     data = run["input"]
@@ -286,6 +315,8 @@ def execute(args):
     mode = "ro" if args.command == "status" else "rw"
     if args.command == "start":
         data = json.loads(Path(args.input).read_bytes())
+        require(data.get("mode", "ADOPT_EXISTING") == "ADOPT_EXISTING",
+                "new dispatch is retired; use an existing native turn")
         try:
             os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         except FileExistsError:
@@ -298,7 +329,10 @@ def execute(args):
         if args.command != "start" or db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='checkpoint'").fetchone():
             # Reject a different revision before executing even its module-level definitions.
-            read_run(db, version)
+            original = read_run(db, version)
+            if original["source_sha256"] in PREVIOUS_PAIR:
+                require(args.command == "decide" and args.step == "owner_acceptance" and args.choice == "accept",
+                        "retired checkpoint only allows original final acceptance")
         definition, operations = project_definition(definition_file, definition_bytes)
         if args.command == "start":
             start(db, root, definition, version, operations, args.task, data)

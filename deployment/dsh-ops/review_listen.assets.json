@@ -1,0 +1,33 @@
+{
+  "version": "qwen2.5-omni-7b-q4_k_m.mtmd-cpu.v1",
+  "files": {
+    "cli": {
+      "name": "llama-mtmd-cli.exe",
+      "sha256": "826fcf2dbf4eb8cf90f1319e4852c9ca5b79b8e361c5eb17ccdf6392618a797b"
+    },
+    "model": {
+      "name": "Qwen2.5-Omni-7B-Q4_K_M.gguf",
+      "sha256": "2fdcb8b6952eeb79beeaf2294651d46ae039d579c88cf7e702a0ef05f766f6a4"
+    },
+    "projector": {
+      "name": "mmproj-F16.gguf",
+      "sha256": "a2de3b1d6d4f72c9f86782fbeb95d206370342797c4fcffb30d132a7e6f209d3"
+    },
+    "mtmd": {
+      "name": "mtmd.dll",
+      "sha256": "8024621fcc396cefc6b828a2b7e26427b4d9e59d0acdc718b9881cbfebad571a"
+    },
+    "llama": {
+      "name": "llama.dll",
+      "sha256": "41f606b7c36914e28454417db373e7e6f4788ace326a0022f4feadb304868598"
+    }
+  },
+  "control": {
+    "name": "controls.owner4.v1.py",
+    "sha256": "3a82b28593c6ed7f5dc3e5b53369d0dd28e17a10867024a7bcd13985aaed5972"
+  },
+  "nvml": {
+    "bytes": 1555688,
+    "sha256": "0b8a01f48e22d0bafd285ef9191389491b9039db4b6163cf245cee82a1942b9c"
+  }
+}

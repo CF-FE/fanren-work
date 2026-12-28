@@ -22,7 +22,7 @@ PINS = {
     "fanren-script": "c238b65c1628e8287f0b1fbd7a2f1af35c215414da27d9bac1ebdcf5c62f28c7",
     "fanren-assembly": "822c825ee9192a072b279a469e0e9879fe0771a72d57418c0a868f7581d0fcb1",
     "fanren-subtitle": "ac8818326952aea43e97c4fad6ea8e0425cc7b8dca4ca6466971220a2385ce67",
-    "fanren-visual": "6706cd57c83883aafe659158560e1d39673d05f7443652b6ad4360733e45c902",
+    "fanren-visual": "ec7975a7fae7159b3ae66fa9f864417ec87ae91e2830bce75280579f36fe7962",
     "fanren-audio": "4e38ff243059da0d87eb4bfeda7d5ebeaa859146768487031ea1386ff8bafe75",
 }
 PACKAGES = {
@@ -52,12 +52,16 @@ def contents(root):
     return data
 
 
-def verified(root, name, pins=PINS):
-    data = contents(root)
+def tree_digest(data):
     digest = hashlib.sha256()
     for key in sorted(data):
         digest.update(key.encode() + b"\0" + hashlib.sha256(data[key]).digest())
-    if digest.hexdigest() != pins[name]:
+    return digest.hexdigest()
+
+
+def verified(root, name, pins=PINS):
+    data = contents(root)
+    if tree_digest(data) != pins[name]:
         raise ValueError("package differs from pinned tree")
     return data
 
@@ -206,6 +210,26 @@ def review_files(name, data):
     return result
 
 
+def release_evidence(root, revision):
+    """Maintenance only. The host compares these claims to its own approved binding."""
+    packages, excerpts = {}, {}
+    for name in PINS:
+        original = verified(root / source_path(name), name)
+        review = review_files(name, original)
+        excerpts[name] = review["SKILL.md"].decode()
+        packages[name] = dict(tree=tree_digest(original), review=tree_digest(review),
+                              files=sorted(set(review) - {"SKILL.md"}))
+    roles = {agent: {name: package_access(agent, name) for name in PINS} for agent in PACKAGES}
+    return dict(version="project-packages/1", workspace=WORKSPACE, project=PROJECT, revision=revision,
+                repository=REMOTE, packages=packages, roles=roles, excerpts=excerpts)
+
+
+def package_access(agent, name):
+    if name not in PINS or agent not in PACKAGES:
+        raise ValueError("unassigned skill or agent")
+    return "full" if name in PACKAGES[agent] else "review"
+
+
 def materialize(target, data):
     # Use ordinary inherited permissions, not tempfile's Windows 0700 ACL.
     target.mkdir()
@@ -224,7 +248,7 @@ def read_skill(name):
         raise ValueError("pinned host revision required")
     rev = REV
     data = verified(CACHE / name, name)
-    access = "full" if name in PACKAGES[agent] else "review"
+    access = package_access(agent, name)
     if access == "review":
         data = review_files(name, data)
     # The runtime can checkpoint a Run's worktree and check it out again with
@@ -277,12 +301,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--revision")
     parser.add_argument("--prepare", action="store_true")
+    parser.add_argument("--release-evidence", action="store_true")
     args = parser.parse_args()
-    if args.revision or args.prepare:
+    if args.revision or args.prepare or args.release_evidence:
         if not re.fullmatch("[0-9a-f]{40}", args.revision or ""):
             parser.error("expected full fanren-work commit")
         REV = args.revision
         CACHE = Path(__file__).resolve().parent / REV
+    if args.release_evidence:
+        if args.prepare:
+            parser.error("release evidence cannot prepare a cache")
+        print(json.dumps(release_evidence(Path(__file__).resolve().parents[2], REV)))
+        sys.exit(0)
     if args.prepare:
         prepare()
         print(REV)

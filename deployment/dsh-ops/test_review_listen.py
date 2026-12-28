@@ -39,7 +39,7 @@ class ListenTests(unittest.TestCase):
             for i in range(1, 4):
                 self.assertEqual(w.readframes(240*i), i.to_bytes(2, "little") * (240*i))
         for mode in clips:
-            args = tool.command(Path(mode+".wav"), mode)
+            args = tool.command(Path(mode+".wav"), mode, dict(cli="cli", model="model", projector="projector"))
             self.assertIn("--offline", args)
             self.assertIn("--no-mmproj-offload", args)
             self.assertEqual(args[args.index("-ngl")+1], "0")
@@ -119,3 +119,108 @@ class ListenTests(unittest.TestCase):
         with patch.object(tool, "controls") as controls, self.assertRaisesRegex(ValueError,"existing attempt"):
             tool.run(self.pairs)
         controls.assert_not_called()
+
+    def staged(self):
+        import json
+        import sys
+        root = Path.cwd() / "trusted"
+        root.mkdir()
+        raw = (tool.HERE / "review_listen.assets.json").read_bytes()
+        self.assertEqual(tool.sha(raw.replace(b"\r\n",b"\n")), tool.ASSET_SHA)
+        assets = json.loads(raw)
+        (root / "review_listen.assets.json").write_bytes(raw)
+        install = root / "tools"
+        install.mkdir()
+        for item in assets["files"].values():
+            (install / item["name"]).write_bytes(b"synthetic")
+        interpreter = install / "python.exe"
+        interpreter.touch()
+        nvml = install / "nvml.dll"
+        nvml.touch()
+        host = dict(version=assets["version"], python=str(interpreter), nvml=str(nvml),
+                    models=str(install), runtime=str(install))
+        self.enterContext(patch.object(sys, "executable", str(interpreter)))
+        self.enterContext(patch.object(tool, "HERE", root))
+        (root / "review_listen.host.json").write_text(json.dumps(host))
+        return assets, host
+
+    def test_only_trusted_versioned_mapping_and_original_pins(self):
+        import json
+        assets, host = self.staged()
+        Path("review_listen.host.json").write_text("{}")
+        loaded, files, nvml = tool.resources()
+        self.assertEqual(loaded, assets)
+        self.assertEqual(Path(nvml["path"]), Path(host["nvml"]))
+        self.assertEqual(set(files), {"cli", "model", "projector", "mtmd", "llama"})
+        self.assertEqual(files["model"].name, "Qwen2.5-Omni-7B-Q4_K_M.gguf")
+        with patch.object(tool, "controls") as controls:
+            for change in ({"version":"other"}, {"models":"."}, {"runtime":"missing"},
+                           {"control":"caller.py"}, {"python":host["nvml"]}):
+                (tool.HERE / "review_listen.host.json").write_text(json.dumps(dict(host, **change)))
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    tool.run(self.pairs)
+            controls.assert_not_called()
+        self.assertFalse(list(Path.cwd().glob("listen-*")))
+
+    def test_missing_drive_or_manifest_change_refuses_before_lock(self):
+        assets, host = self.staged()
+        model = Path(host["models"]) / assets["files"]["model"]["name"]
+        model.unlink()
+        with patch.object(tool, "controls") as controls:
+            with self.assertRaisesRegex(ValueError, "missing"):
+                tool.run(self.pairs)
+            (tool.HERE / "review_listen.assets.json").write_text("{}")
+            with self.assertRaisesRegex(ValueError, "manifest drift"):
+                tool.run(self.pairs)
+            controls.assert_not_called()
+
+    def test_controls_are_loaded_from_verified_bytes_only(self):
+        assets, _ = self.staged()
+        control = tool.HERE / assets["control"]["name"]
+        control.write_bytes(b'fixture = 1\n')
+        with self.assertRaisesRegex(ValueError, "controls drift"):
+            tool.controls(assets["control"])
+        metadata = dict(assets["control"], sha256=tool.sha(control.read_bytes()))
+        self.assertEqual(tool.controls(metadata).fixture, 1)
+
+    def test_lock_and_original_asset_hashes_before_first_attempt(self):
+        from unittest.mock import Mock
+        assets, _ = self.staged()
+        c = Mock()
+        c.observe.return_value = {"RAM":{"available":21*1024**3}, "GPU":{"free":1024**3},
+                                  "volume_free_bytes":21*1024**3}
+        held = [Mock() for _ in assets["files"]]
+        c.HeldInput.side_effect = held
+        held[-1].hash.side_effect = ValueError("hash mismatch")
+        with patch.object(tool, "controls", return_value=c), self.assertRaisesRegex(ValueError, "hash mismatch"):
+            tool.run(self.pairs)
+        c.Mutex.assert_called_once_with(c.token_session.return_value)
+        self.assertLess([x[0] for x in c.mock_calls].index("Mutex"), [x[0] for x in c.mock_calls].index("HeldInput"))
+        c.Mutex.return_value.close.assert_called_once()
+        c.NVML.return_value.close.assert_called_once()
+        c.supervise.assert_not_called()
+        for handle, asset in zip(held, assets["files"].values()):
+            handle.hash.assert_called_once_with(dict(bytes=9, sha256=asset["sha256"]))
+            handle.close.assert_called_once()
+        self.assertFalse(list(Path.cwd().glob("listen-*")))
+
+    def test_resource_floor_uses_runtime_volume_before_first_observation(self):
+        from unittest.mock import Mock
+        _, host = self.staged()
+        c = Mock()
+        c.UNIT = tool.HERE.parent
+
+        def observe(nvml, watch_dirs):
+            self.assertEqual(c.UNIT, Path(host["runtime"]))
+            return {"RAM": {"available": 21*1024**3}, "GPU": {"free": 1024**3},
+                    "volume_free_bytes": 19*1024**3}
+
+        c.observe.side_effect = observe
+        with patch.object(tool, "controls", return_value=c), self.assertRaisesRegex(ValueError, "resource floor"):
+            tool.run(self.pairs)
+        c.observe.assert_called_once_with(c.NVML.return_value, watch_dirs=[])
+        c.HeldInput.assert_not_called()
+        c.supervise.assert_not_called()
+        c.Mutex.return_value.close.assert_called_once()
+        c.NVML.return_value.close.assert_called_once()
+        self.assertFalse(list(Path.cwd().glob("listen-*")))

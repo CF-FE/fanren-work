@@ -1,7 +1,7 @@
 凡人音频只读听核与原卡回程
 
-仅限 fanren-work 授权音频审核。先核同版 WAV 摘要、原回帖和在途。已听部分复用，已有尝试或状态未知只查原件。Win 原岗普通会话在本 Run 工作目录下载原 WAV 并核 SHA-256。实际入口是本机 Qwen2.5-Omni CPU（D:\fanren-work\_preparation\issue2-listening-local-20261104-1323），无需音频 MCP。PowerShell 以原件文件名和摘要替换变量：
-$py='D:\fanren-work\_preparation\asr-qa-sensevoice-cpu-20261031-1\venv\Scripts\python.exe'
+仅限 fanren-work 授权音频审核。先核同版 WAV 摘要、原回帖和在途。已听部分复用，已有尝试或状态未知只查原件。Win 原岗普通会话在本 Run 工作目录下载原 WAV 并核 SHA-256。实际入口是本机 Qwen2.5-Omni CPU，无需音频 MCP。只读使用宿主预置的解释器映射和版本清单，缺盘、版本不符或资源不足时停下报缺，不切换工具。PowerShell 以原件文件名和摘要替换变量。
+$py=(Get-Content -LiteralPath "$HOME\.multica\integrations\dsh\review_listen.host.json" -Raw -ErrorAction Stop | ConvertFrom-Json).python
 $tool="$HOME\.multica\integrations\dsh\review_listen.py"
 & $py -I -B -X utf8 $tool --single-only --clip $target $sha
 仅有目标时用上式。三段齐全且均待听时改为 --clip $before $beforeSha --clip $target $sha --clip $after $afterSha，不先单独跑。只缺单段声线语气且有授权时用 --voice-only --clip $target $sha。

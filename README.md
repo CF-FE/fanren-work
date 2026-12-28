@@ -33,6 +33,7 @@
 按[项目分工](deployment/workspace-prompts/fanren-project.txt)选择专业岗，按[项目制作依据](docs/production-reference-guide.md)冻结本次输入。知识页发布映射见 [contract-sync.json](contract-sync.json)，仅由维护者按授权选页更新。台本审查示例见[盲审复盘](docs/blind-review.md)。
 
 - [定版取包与质量岗隔离](deployment/dsh-ops/fanren-skill-read.md)
+- [项目受管操作与原号对账](docs/managed-authorization.md)
 - [视觉岗受管服务与独验](deployment/fanren-visual/README.md)
 - [配音受管入口](deployment/fanren-audio/host416.md)
 - [单集核收写者](workflows/episode-delivery/workflow.py)与同目录 definition.py 由现有受管 episode.accept 调用。禁止手工绕过验权。
@@ -45,3 +46,5 @@ python3 -B -m unittest discover -s deployment/dsh-ops
 python3 -B -m unittest discover -s deployment/fanren-visual
 python3 -B -m unittest discover -s deployment/fanren-audio -p test_managed_voice.py
 ```
+
+专项附件核验在受管发布目录内执行。用协作仓 deployment/workspace-safety/attachment_release.py 显式指定平台站点目录与本仓 deployment/workspace-safety，核准散列后方可装配。通用层不默认装载本项目的模型与声线规则。

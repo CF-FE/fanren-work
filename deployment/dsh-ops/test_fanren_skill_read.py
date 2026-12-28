@@ -14,6 +14,22 @@ import fanren_skill_read as reader
 
 
 class SourcePins(unittest.TestCase):
+    def test_release_evidence(self):
+        root = Path(__file__).resolve().parents[2]
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        for name in reader.PINS:
+            shutil.copytree(root / reader.source_path(name), tmp / reader.source_path(name),
+                            ignore=shutil.ignore_patterns(".DS_Store", "__pycache__"))
+        evidence = reader.release_evidence(tmp, "a" * 40)
+        self.assertEqual(set(evidence["excerpts"]), set(reader.PINS))
+        for name, spec in evidence["packages"].items():
+            self.assertEqual(spec["tree"], reader.PINS[name])
+            self.assertEqual(spec["files"], ["scripts/check_srt.py"] if name == "fanren-subtitle" else [])
+            for agent, grants in evidence["roles"].items():
+                self.assertEqual(grants[name], "full" if name in reader.PACKAGES[agent] else "review")
+        with self.assertRaises(ValueError):
+            reader.package_access("unknown", "fanren-visual")
+
     def test_pinned_packages(self):
         root = Path(__file__).resolve().parents[2]
         self.assertEqual(reader.REMOTE, "git@github.com:CF-FE/fanren-work.git")
