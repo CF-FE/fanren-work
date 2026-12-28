@@ -2,12 +2,12 @@
 name: fanren-subtitle
 description: 凡人项目单集中文 SRT 制作、换轨复核和独立验收。按冻结纯口播、指定音轨与采样位置核正文及同步。
 metadata:
-  version: "0.2.2"
+  version: "0.3.0"
 ---
 
 # 凡人字幕
 
-脚本仅需 Python 3.10+ 标准库。另核原卡指定的播放与听辨能力。先核集号、用途、接收人、区间、重点接缝与容差。未交轨时可整理句段，不能用字数推正式时码。
+草稿、生成、静态复核仅需 Python 3.10+ 标准库。另核原卡指定的播放与听辨能力。先核集号、用途、接收人、区间、重点接缝与容差。未交轨时可整理句段，不能用字数推正式时码。
 
 ## 从采样表制作
 
@@ -17,7 +17,7 @@ metadata:
 
 ```sh
 python3 "$S/subtitle.py" draft spoken.txt audio subs/cues.json --spoken-sha256 "$TEXT_PIN" --receipt-sha256 "$AUDIO_PIN"
-# 对照指定 MP3 逐句实听（明确仅测试音时核指定时间窗），修订 cues.json 后再生成
+# 按下方质量岗独验节的 locate 用法取证，草稿阶段省略 --srt 和 --subtitle-receipt。对照证据校时、修订 cues.json 后再生成
 python3 "$S/subtitle.py" build spoken.txt audio subs/cues.json subs/episode.srt --spoken-sha256 "$TEXT_PIN" --receipt-sha256 "$AUDIO_PIN" --receipt subs/subtitle.json
 python3 "$S/subtitle.py" check spoken.txt audio subs/cues.json subs/episode.srt --spoken-sha256 "$TEXT_PIN" --receipt-sha256 "$AUDIO_PIN" --receipt subs/subtitle.json
 ```
@@ -43,8 +43,23 @@ python3 scripts/check_srt.py excerpt.txt excerpt.srt 7000 --start-ms 5000
 
 ## 质量岗独验
 
-未参与制改的独审岗对实际交件运行 `check` 并传 `--receipt`，核重算结果与原帖三件摘要。核正文覆盖、容差和实际起音，重点看首尾、接话及换轨区间。词界不可靠时以完整短语组和采样位置举证。仅回执已变也须检查引用关系并重建受影响的分句表与字幕回执，不只改摘要。
+未参与制改的独审岗只领取同版 scripts 下的 locate.py、timeline.py、check_srt.py。独立从原卡取同版原件、三件交付及摘要，核实本次原音使用权限。以单集目录为当前目录，S 指向脚本目录。TEXT_PIN、AUDIO_PIN、MP3_PIN 分别为原卡 spoken.txt、audio/assembly-receipt.json、audio/delivery.mp3 的 SHA-256，不从待验件反推。
 
-有声样片与正式对白实听指定 MP3，对照每句和字幕，记录版本、人员、序号、已听时段和未验影响。ASR 只提示疑点，自动检查不能证明实际同步。仅当原卡明确为测试音时，核频率变化与间隔对应的时间窗和文本，实听对白标未验。
+仅核三件时用 Python 3.10+ 标准库重算正文、时码和回执，再与原帖摘要比对，不解码、不调用模型。
+
+```sh
+python3 -B "$S/locate.py" spoken.txt audio subs/cues.json --spoken-sha256 "$TEXT_PIN" --receipt-sha256 "$AUDIO_PIN" --mp3-sha256 "$MP3_PIN" --srt subs/episode.srt --subtitle-receipt subs/subtitle.json --mode check
+```
+
+授权全轨定位时，将上行的 `--mode check` 替换为下列参数。用已配 SenseVoice 独立环境的 Python（Windows sherpa_onnx 2.0.1）。FFMPEG、MTMD 分别指本机 ffmpeg 和 llama-mtmd-cli，MODEL、MMPROJ 指 Qwen2.5-Omni-7B Q4_K_M 与配套 F16 投影，ONNX、TOKENS 指 SenseVoice 模型与词表。仅非人声测试音用 `--mode tone --ffmpeg "$FFMPEG"` 核停连，不调用识别模型，另核频率。
+
+```sh
+--mode speech --ffmpeg "$FFMPEG" --mtmd "$MTMD" --model "$MODEL" --mmproj "$MMPROJ" --sense-model "$ONNX" --tokens "$TOKENS"
+```
+
+- 原生 24 kHz 单声道 MP3 整轨内存解码，对齐回执总帧，禁止切片、导出原音。speech 以原卡获准且模型上下文能覆盖的整轨为限，Qwen 全轨辅助转写（2048 上下文、最多生成 320 token），SenseVoice CPU 全轨一次定位。工具错误、超时、帧数或锚点异常退出非零，保留错误及已执行步骤，先对账，勿盲重试。上下文不足、截断或缺证均标未验。
+- stdout JSON 按 turn_ids 对照每条 windows，display 是原轨采样帧左闭右开窗，除以 24 得毫秒。比对 qwen_stdout、tokens 与冻结原句，qwen_diff、sense_diff 仅提示忽略标点空格后的差异。anchors 来自全轨顺序匹配，null 表示无匹配，重复词可能错配。检查 flags 中的 unmatched、anchor_outside、quiet，尤其首尾、接话和换轨区间。不得用识别结果改定版或将末 token 锚点当字尾。
+- active_dbfs 列出 10 ms RMS 达到 -50、-40、-30 dBFS 的各段帧区间。对照相邻锚点、跨阈值停连与显示窗，按原卡容差列出短语、起止、偏差和疑点。噪声、拖尾和弱音处保留不确定性。词界不稳时按完整短语组举证。仅字幕调整后沿用同版全轨证据，按新窗逐项复核并用 check 重算三件，旧报告不代表新窗已验。换轨或变更回执先重核绑定及受影响区间。
+- 退出 0 仅表示取证完成。按契约区分可读显示窗、精确字界和主观听感。要求实听时实听指定 MP3，记录版本、人员、序号、已听时段和未验影响。自动取证不能证明实际同步或真人听感。测试音不作对白听感结论。
 
 可修缺陷与可补证据一次退原岗，复核差额。缺少听辨能力交组长补位。若仅余契约允许后补的听感，注明跟进人和影响，交负责人限定采用。影响剪点或必须先听时，暂停对应装配。上传不明先核同版附件。

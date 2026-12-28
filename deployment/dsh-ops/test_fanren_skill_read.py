@@ -13,6 +13,12 @@ from unittest.mock import patch
 import fanren_skill_read as reader
 
 
+EXPECTED_TOOLS = {
+    "fanren-subtitle": ["scripts/check_srt.py", "scripts/locate.py", "scripts/timeline.py"],
+    "fanren-assembly": ["scripts/playback.py"],
+}
+
+
 class SourcePins(unittest.TestCase):
     def test_release_evidence(self):
         root = Path(__file__).resolve().parents[2]
@@ -24,7 +30,7 @@ class SourcePins(unittest.TestCase):
         self.assertEqual(set(evidence["excerpts"]), set(reader.PINS))
         for name, spec in evidence["packages"].items():
             self.assertEqual(spec["tree"], reader.PINS[name])
-            self.assertEqual(spec["files"], ["scripts/check_srt.py"] if name == "fanren-subtitle" else [])
+            self.assertEqual(spec["files"], EXPECTED_TOOLS.get(name, []))
             for agent, grants in evidence["roles"].items():
                 self.assertEqual(grants[name], "full" if name in reader.PACKAGES[agent] else "review")
         with self.assertRaises(ValueError):
@@ -42,7 +48,7 @@ class SourcePins(unittest.TestCase):
                 original = reader.verified(src, name)
                 files = reader.review_files(name, original)
                 self.assertEqual(set(files) - {"SKILL.md"},
-                                 {"scripts/check_srt.py"} if name == "fanren-subtitle" else set())
+                                 set(EXPECTED_TOOLS.get(name, [])))
                 review = files["SKILL.md"].decode()
                 for section in reader.SECTIONS[name]:
                     self.assertIn(section, review)
@@ -54,8 +60,8 @@ class SourcePins(unittest.TestCase):
                 if name == "fanren-audio":
                     self.assertIn("station.py verify", review)
                     self.assertNotIn("station.py produce", review)
-                if name == "fanren-subtitle":
-                    self.assertEqual(files["scripts/check_srt.py"], original["scripts/check_srt.py"])
+                for path in EXPECTED_TOOLS.get(name, []):
+                    self.assertEqual(files[path], original[path])
 
 
 class SkillRead(unittest.TestCase):
@@ -88,8 +94,8 @@ class SkillRead(unittest.TestCase):
             for title in reader.SECTIONS[name]:
                 text.extend(("## " + title, "review steps"))
             files = {"SKILL.md": ("\n".join(text) + "\n").encode(), "scripts/test.py": b"raise Exception"}
-            if name == "fanren-subtitle":
-                files["scripts/check_srt.py"] = b"# read only"
+            for path in EXPECTED_TOOLS.get(name, []):
+                files[path] = b"# read only"
             reader.materialize(self.cache / name, files)
             reader.PINS[name] = hashlib.sha256(b"".join(k.encode() + b"\0" + hashlib.sha256(v).digest()
                                              for k, v in sorted(files.items()))).hexdigest()
@@ -127,8 +133,7 @@ class SkillRead(unittest.TestCase):
                     self.assertEqual("scripts/test.py" in r["sha256"], full)
                     if not full:
                         expected = {"SKILL.md"}
-                        if name == "fanren-subtitle":
-                            expected.add("scripts/check_srt.py")
+                        expected.update(EXPECTED_TOOLS.get(name, []))
                         self.assertEqual(set(r["sha256"]), expected)
                         text = (self.run_dir / r["directory"] / "SKILL.md").read_text(encoding="utf-8")
                         self.assertIn("review steps", text)
