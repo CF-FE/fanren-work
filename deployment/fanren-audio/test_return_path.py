@@ -28,6 +28,38 @@ station = load("station")
 fixture = load("test_qa_client", "tests")
 
 
+class BridgeOutput(unittest.TestCase):
+    def test_only_bridge_writes_protocol(self):
+        # Exercise real main in separate processes. Never load the installed
+        # host, project profile, Guard, model, or credentials.
+        script = """
+import sys, os, runpy
+from types import SimpleNamespace as Obj
+sys.modules.update(managed_voice=Obj(Job=object),guard_writer=Obj(),
+                   qa_contract=Obj(PROFILE={},SCOPE={},require=lambda ok:None,identifier=str),
+                   job_observer=Obj(JobObserver=object))
+entry=sys.argv.pop(1)
+main=runpy.run_path(entry)["main"]
+def handle(host, mode, binding):
+    if mode=="_worker":
+        os.write(1,b"worker noise")
+        print("progress")
+        return {}
+    return dict(mode=mode)
+main.__globals__.update(provider=lambda:Obj(worker_binding=lambda:dict(request=dict(operation="test"))),
+                        handle=handle)
+main()
+"""
+        entry = Path(__file__).with_name("qa416.py")
+        cmd = [sys.executable, "-IB", "-c", script, str(entry)]
+        worker = subprocess.run(cmd+["_worker"], check=True, stdout=subprocess.PIPE)
+        self.assertEqual(worker.stdout, b"")
+        for mode in ("dispatch", "receipt", "preflight"):
+            wire = json.dumps(dict(mode=mode,binding=dict(request=dict(operation="test")))).encode()
+            parent = subprocess.run(cmd,input=wire,check=True,stdout=subprocess.PIPE)
+            self.assertEqual(json.loads(parent.stdout),dict(mode=mode))
+
+
 class MonitorFailure(unittest.TestCase):
     def setUp(self):
         host = Mock(ROOT=Path("root"), HOME=Path("home"), OWNER=Path("owner"))

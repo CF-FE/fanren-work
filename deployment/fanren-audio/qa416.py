@@ -3,6 +3,7 @@ from contextlib import ExitStack, contextmanager, closing
 from datetime import datetime
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import runpy
 import sqlite3
@@ -331,6 +332,11 @@ def handle(host, mode, binding):
 
 
 def main():
+    # On Windows the suspended worker can share the dispatch stdout pipe
+    # even with bInheritHandles=False. Only the bridge owns that protocol.
+    if sys.argv[1:] == ["_worker"]:
+        with open(os.devnull, "wb") as sink:
+            os.dup2(sink.fileno(), 1)
     host = provider()
     op = None
     try:
@@ -342,7 +348,9 @@ def main():
             mode, binding = wire["mode"], wire["binding"]
             require(mode != "_worker")
         op = qa.identifier(binding["request"]["operation"])
-        print(json.dumps(handle(host, mode, binding)), flush=True)
+        result = handle(host, mode, binding)
+        if mode != "_worker":
+            print(json.dumps(result), flush=True)
     except BaseException as error:
         try:
             if op and getattr(host,"spec",None) and host.spec.work.is_dir():
