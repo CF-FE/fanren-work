@@ -55,6 +55,23 @@ class ReleaseFixture(unittest.TestCase):
 
 
 class OfflineBuild(ReleaseFixture):
+    def test_independent_assignment(self):
+        path=self.site/"site.json"
+        st.save(path,self.cfg)
+        result=release.build(SKILL,self.site,self.out,release.digest(path),assignment="426")
+        self.assertFalse(result["enabled"])
+        target,pin=release.PROFILES["426"]
+        self.assertEqual(release.digest(self.out/"contract.json"),pin)
+        self.assertEqual(release.ROOT,release.PROFILES["416"][0])
+        self.assertNotEqual(target,release.ROOT)
+        for name in ("skill/scripts/station.py","skill/scripts/qa_client.py","program/state416.py",
+                     "program/acl416.ps1","maintain.ps1"):
+            content=(self.out/name).read_text().replace(chr(92),"/")
+            self.assertIn(target.as_posix(),content)
+            self.assertNotIn(release.ROOT.as_posix(),content)
+        self.assertIn(pin,(self.out/"program/local_task.py").read_text())
+        self.assertEqual(result,release.verify(self.out,result["manifest"]))
+
     def test_build_and_entry(self):
         result=self.build()
         self.assertFalse(result["enabled"])

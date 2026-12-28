@@ -42,6 +42,12 @@ Win 有权维护人在受保护暂存目录先独立核 maintain.ps1 与 manifes
 
 固定根 `C:\ProgramData\FanrenAudioLocal`。Install 仅用于新装，不覆盖存量目录。存量更新先停新、核原件和账，再按独审清单更新程序，读回每项摘要与原账锚。禁止重建 attempts 表或覆盖已交付版本。原卡指定入口时用受保护解释器直接调用 Skill。
 
+## QA201 独立验收
+
+CLOU-426 单独使用 0.6.2、profiles/426.json 和 `C:/ProgramData/FanrenAudioQA426`。构建用 `local_release.py build-assignment 426 "$SKILL" "$SITE" "$OUT" "$SITE_SHA"`。同一套运行时只读复用，任务、工作目录、账本与授权全部独立。默认 build 仍选择 416，禁止用于本次验收。
+
+配音岗先在原生 Run 核验 status。仅 ready 时执行一次 produce，核对自动回传、监控终态和原件。下游未收到响应时，只能在同 Run 用 audio.py receipt --operation 加原执行号恢复。核对前后票据、消费、报告与实物，禁止补写或重放。原 QA101 停令保持。
+
 ## 416 原号续办记录
 
 [416 原卡](http://10.207.56.3:3000/cloud-work/issues/CLOU-416) 在 0.5.0 下首次预检已通过，原临时看护账户的执行策略拒绝运行脚本。领用 441138bf 已报，生成 59ac1e31 未出票，未见模型启动意图或音频。临时账户和任务已撤。原 Job 07c3dab7 保留。

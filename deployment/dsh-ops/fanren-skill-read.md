@@ -54,6 +54,6 @@ Git 忽略的本机杂项不进入发行快照。多出未忽略文件、定版�
 
 ### 受管单卡目录和接回
 
-[416 限时配置](assignment-workspace.json)对应原配音岗的受保护目录，保留原卡、原角色及 UTC 截止时间。仅在核准宿主升级且当前规则仍有效时，按[通用工作区部署要求](https://github.com/CF-FE/workflow-by-multica/blob/main/deployment/dsh-ops/review-workspace.md#限时指定工作目录)随启动器安装。到期不续期，不改变原停令。项目配置本身不授予生产权，不能直接用于其他卡。
+[配音岗限时配置](assignment-workspace.json)保留 416 原目录和停令，426 仅使用独立的 FanrenAudioQA426 验收目录。两卡同岗、同一 UTC 截止时间，按当前活动 Run 唯一匹配。须与支持数组的启动器配套。仅在核准宿主升级且当前规则仍有效时，按[通用工作区部署要求](https://github.com/CF-FE/workflow-by-multica/blob/main/deployment/dsh-ops/review-workspace.md#限时指定工作目录)随启动器安装。到期不续期，不改变原停令。项目配置本身不授予生产权，不能直接用于其他卡。
 
 核对同版审核交接时，`review_return.py` 从同级 [workflow-by-multica](https://github.com/CF-FE/workflow-by-multica/blob/3d42f2682020329f6ae1bbda6ac3afdf026c8063/deployment/production_cycle/handoff_trace.py) 工作树引用通用交接检查。普通调用保持只读。补交前先核原件和原卡在途，已有接回不重复发送。
