@@ -122,7 +122,7 @@ def main():
         report = dict(state="stopped", retry_permitted=False, error=type(exc).__name__, stages=steps[-5:])
         if hasattr(exc, "station_operation"):
             report["operation"] = exc.station_operation
-        for key in ("client", "monitor_error", "stop_error"):
+        for key in ("client", "monitor_error", "monitor_detail", "stop_error"):
             if hasattr(exc, key):
                 report[key] = getattr(exc, key)
         print(json.dumps(report))

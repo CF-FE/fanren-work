@@ -82,6 +82,25 @@ class MonitorFailure(unittest.TestCase):
         self.assertEqual(primary.monitor_error, "PermissionError")
         self.state.once.assert_called_once()
 
+    def test_exit_rejection_reports_only_kernel_evidence(self):
+        def need(ok):
+            if not ok:
+                raise PermissionError("private details")
+        self.state.need.side_effect = need
+        for sample in ((7, 0, 1, 3), (8, 0, 0, 3), (7, 1, 0, 3), (7, None, 1, 2)):
+            observer = Mock()
+            observer.kernel.sample.return_value = sample
+            def fail():
+                self.monitor.checked_exit(observer,1,2,7)
+            with patch.object(self.monitor.Monitor, "execute", side_effect=fail):
+                with self.assertRaises(ValueError) as result:
+                    self.monitor.run(self.spec, Mock(side_effect=ValueError("client")))
+            detail = result.exception.monitor_detail
+            self.assertTrue(any(s.startswith("checked_exit@") for s in detail.pop("stages")))
+            self.assertEqual(detail, dict(same_worker=sample[0]==7, exit_code=sample[1],
+                                          active=sample[2], total=sample[3]))
+            observer.terminal.assert_not_called()
+
     def test_monitor_alone_fails_closed(self):
         with patch.object(self.monitor.Monitor, "execute", side_effect=PermissionError):
             with self.assertRaises(PermissionError):

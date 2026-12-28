@@ -16,9 +16,14 @@ from host416 import HOME, ROOT, OWNER, b
 def checked_exit(observer,job,worker,pid):
     # Helpers can exit before the worker. Reconcile both samples of the same Job.
     actual,code,active,total = observer.kernel.sample(job,worker)
-    need((actual,code,active)==(pid,0,0) and total>=2)
-    result = observer.terminal()
-    need(result["total_processes"]==total)
+    try:
+        need((actual,code,active)==(pid,0,0) and total>=2)
+        result = observer.terminal()
+        need(result["total_processes"]==total)
+    except Exception as exc:
+        # Preserve only kernel counters. No PID, path, request or exception text.
+        exc.exit_sample = dict(same_worker=actual==pid, exit_code=code, active=active, total=total)
+        raise
     return result
 
 
@@ -213,6 +218,21 @@ class Monitor:
 
 
 
+def diagnostic(exc):
+    trace = exc.__traceback__
+    stages = []
+    while trace:
+        if trace.tb_frame.f_code.co_filename == __file__:
+            stages.append(trace.tb_frame.f_code.co_name+"@"+str(trace.tb_lineno))
+        trace = trace.tb_next
+    detail = dict(stages=stages[-5:])
+    if hasattr(exc, "exit_sample"):
+        detail.update(exc.exit_sample)
+    if type(getattr(exc, "winerror", None)) is int:
+        detail["winerror"] = exc.winerror
+    return detail
+
+
 def run(spec, invoke):
     # One monitor per station invocation. A closed Job terminates all its children.
     instance = Monitor(h.installation("writer"), spec)
@@ -238,8 +258,10 @@ def run(spec, invoke):
             thread.join()
         if errors:
             primary.monitor_error = type(errors[0]).__name__
+            primary.monitor_detail = diagnostic(errors[0])
         raise
     thread.join()
     if errors:
+        errors[0].monitor_detail = diagnostic(errors[0])
         raise errors[0]
     return result

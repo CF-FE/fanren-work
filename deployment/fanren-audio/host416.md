@@ -21,7 +21,7 @@ python3 -B deployment/fanren-audio/test_local_release.py --build-only
 
 在项目仓同级准备完整的 [workflow-by-multica 仓库](https://github.com/CF-FE/workflow-by-multica/tree/79609ad176fb8d94e57d13cb67355fcafedf75a5/authorization)。416 离线构建从本地 Git 读取该提交的 Guard 原件，保留原发行摘要，不用视觉服务的新客户端覆盖配音。test_inspect416.py 另按同级工作树验证当前 Guard 协议。
 
-在 deployment/fanren-audio 执行，所有路径取物理绝对路径。Skill 源必须为 CF-FE/fanren-work 的 skills/fanren-audio 同提交的 0.6.2 候选源文件，排除本机缓存和 .DS_Store。用 local_release.skill_pin 核对 local_release.SKILL。取包器 --help 成功不证明能生成，原包 RELEASE=None。本工具保留上游为输入，另建本机候选，在派生包中绑定受保护解释器、桥和客户端摘要，不覆盖 Git、缓存或现役。禁止把派生包冒作原 pin。
+在 deployment/fanren-audio 执行，所有路径取物理绝对路径。Skill 源必须为 CF-FE/fanren-work 的 skills/fanren-audio 同提交的候选源文件（当前 0.6.3 仅限离线验证），排除本机缓存和 .DS_Store。用 local_release.skill_pin 核对 local_release.SKILL。取包器 --help 成功不证明能生成，原包 RELEASE=None。本工具保留上游为输入，另建本机候选，在派生包中绑定受保护解释器、桥和客户端摘要，不覆盖 Git、缓存或现役。禁止把派生包冒作原 pin。
 
 输入 SITE 由受权维护方独立交付。site.json 的 SHA-256 从独立回证取。字段如下。
 
@@ -62,6 +62,14 @@ CLOU-426 单独使用 0.6.2、profiles/426.json 和 `C:/ProgramData/FanrenAudioQ
 [原岗回报](http://10.207.56.3:3000/cloud-work/issues/CLOU-426#comment-01a2bb92-0915-710e-be15-31b4ca0cbed3) 中 status 已就绪，dispatch 退出成功后客户端解析标准输出失败。Guard 领用与生成各消费、报告一次。实物 3.92 秒，与 final 和 terminal 一致。本地唯一尝试行缺 wav 和 receipt，缺 0.process，同号 unknown 和停令保留。未进入同 Run 只读恢复，禁止重放、补签或据此核收。
 
 Windows 同启动方式的无模型对照复现了工作进程标准输出进入桥接管道，旧入口还额外输出空对象。未保留现场管道原文，不能排除其他原因。后续源码候选隔离工作进程标准输出，仅桥接端返回单个 JSON，客户端继续严格解码。进程级合成验证不等于实岗通过。QA201 仍按原发行核账，禁止用改版程序覆盖原目录；复验另需独立新输入与原生授权。
+
+### QA202 实岗复验
+
+CLOU-427 另用项目提交 `f1ac8e2` 的 0.6.2 修复版、profiles/427.json 与 `C:/ProgramData/FanrenAudioQA427`。实装清单 `862b9b49cea4803195e775d7c42bbdc846b7613fddb90a9ec93e645f3f9841dc`。后续构建器不得用于替换本卡实装。QA101、QA201 均保留原停令。
+
+[本次 Run 回报](http://10.207.56.3:3000/cloud-work/issues/CLOU-427#comment-01a2bbbb-2816-77cc-a4ef-bb606c8c8b96) 所涉领用和生成各消费、报告一次，有 4.96 秒 WAV 与 writer_returned 对账记录。监控已准入，缺 exit、terminal、final、0.process。监控 STOP 早于派发失败记录约 1.26 秒。派发等待 exit 时触发存活断言，不能据此归因 Windows 权限或确定工作进程退出码。没有进入客户端成功回执解析或同 Run 恢复。原件、双 STOP、同号 unknown 和空回执列保持，不能补造进程证明或重放。
+
+0.6.3 仅为诊断候选。新增监控异常所在阶段和退出采样信息，保留原有拒绝条件。不替代原号证据、不解除停令、不证明实岗故障消除。下次实岗前先用合成数据核对受限 Job 的退出、监控、桥接和单次回程，另需独立授权。
 
 ## 416 原号续办记录
 
