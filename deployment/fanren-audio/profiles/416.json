@@ -1,0 +1,76 @@
+{
+  "scope": {
+    "workspace": "e25be43b-82b6-419d-9085-bb5c5700b1af",
+    "project": "be3d81b3-9bbd-4b58-98f6-6180911cea96",
+    "issue": "01a2b2bc-36e1-7b75-bd2b-3f8e455458dd",
+    "agent": "956acca2-b8a6-4c52-92fa-3718de77abb7",
+    "reviewer": "ebe008e0-c3bf-455a-856c-453dcd34d0bd",
+    "model": "0c0e3051f131929182e2c023b9537f8b1c68adfe",
+    "purpose": "QA-AUDIO-01",
+    "language": "中文",
+    "engine": "CustomVoice",
+    "cost": 0,
+    "local_only": true,
+    "max_total": 3
+  },
+  "deadline": 1798899000,
+  "script": "8c0244c3da505f00e9a6b396c837a014d106d9992dc85ca237f4832331e88fb1",
+  "plan": "da68406ee4eba8613b5042553ea19eab9db81604040a7ba1d8cc8537ae848e8c",
+  "inputs": "9f2731d0c14b0023336c17a8fb8de0897ec2e3d8d9d00e8fa1fff60653e5d9db",
+  "episode": "QA-AUDIO-01",
+  "version": "v1",
+  "usage": "qa-only",
+  "lead": "24b84d8a-54b6-4a42-8bf1-221ee61930cd",
+  "channel": "fanren-416",
+  "items": [
+    {
+      "turn_id": "QA101",
+      "character_id": "QA-A",
+      "voice_version": "Vivian",
+      "text_sha256": "212c00f42da45e19cdb8de054e7000a6dc48fa34a7181a66a5c8dc9f7deb1d08",
+      "variant": "v1",
+      "command": "first",
+      "action": "recording.produce",
+      "direction": "自然提议",
+      "seed": 41601,
+      "prior": null
+    },
+    {
+      "turn_id": "QA102",
+      "character_id": "QA-B",
+      "voice_version": "Ryan",
+      "text_sha256": "82a8931432e3a97edaf04723019d846146883698786f222cbf005c23d417be87",
+      "variant": "v1",
+      "command": "batch",
+      "action": "recording.produce",
+      "direction": "自然接话",
+      "seed": 41602,
+      "prior": null
+    },
+    {
+      "turn_id": "QA102",
+      "character_id": "QA-B",
+      "voice_version": "Ryan",
+      "text_sha256": "82a8931432e3a97edaf04723019d846146883698786f222cbf005c23d417be87",
+      "variant": "v2",
+      "command": "revise",
+      "action": "recording.rework",
+      "direction": "只在“先等一等”后延长停连，其余同版",
+      "seed": 41602,
+      "prior": 1
+    }
+  ],
+  "generation": {
+    "do_sample": true,
+    "subtalker_dosample": true,
+    "temperature": 0.7,
+    "top_k": 50,
+    "top_p": 0.9,
+    "subtalker_temperature": 0.7,
+    "subtalker_top_k": 50,
+    "subtalker_top_p": 0.9,
+    "max_new_tokens": 1024,
+    "repetition_penalty": 1.05,
+    "non_streaming_mode": true
+  }
+}

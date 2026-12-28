@@ -527,7 +527,7 @@ def verify(script_path, manifest_path, output_dir, mp3_sha256, max_seconds=MAX_S
 # Installed by the reviewed host release only. No user-selected executable,
 # environment fallback or authorization in a material manifest.
 CLIENT = (str(Path(__file__).resolve().with_name("qa_client.py")),
-          "39e791047d435ba2dd2bb58a6de36f02a957633c8a1cad79a9da8fdcaf9f0a45")
+          "eacd5fe3a9d1aa522c9fce5d613879f226fc091925b2deec653a2b030cc86fb7")
 
 def invoke_client(request, recovery=False):
     exe,pin = CLIENT

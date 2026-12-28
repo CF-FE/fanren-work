@@ -1,8 +1,6 @@
 # 凡人项目音频制作交付契约
 
-> 本页已冻结。V3 新件在 [workflow-by-multica](https://github.com/CF-FE/workflow-by-multica/blob/main/projects/fanren-work/docs/contracts/audio.md) 选版和维护。下文保留迁移时的条款和链接。[迁移前原文](https://github.com/CF-FE/fanren-work/blob/039d5d398a081d7e57d132297b966c781fc1e530/docs/contracts/audio.md)仅供核对，在途件按原卡指定提交或附件执行。
-
-**v1.3 · 2026-12-23 · 凡人项目负责人维护**　适用于单集分轨、整轨、受管录音及返工。沿用[通用交付契约 v1](https://github.com/CF-FE/multica-4-dot/blob/4905618aeb8d79e4b9f1beeaa496873cf2f74b5e/docs/v3/contracts/delivery.md)（文件 SHA-256 为 `b6119ce23f04650b52176704e40ff2d347c171b95cb4555cc95becbb0f9285bb`）。原 Issue 明示本页的固定提交与路径，或附同版文件及摘要，补本次范围、差异与接回人。已有证据直接引用。
+**v1.3 · 2026-12-23 · 凡人项目负责人维护**　适用于单集分轨、整轨、受管录音及返工。沿用[通用交付契约 v1](https://github.com/CF-FE/workflow-by-multica/blob/bc6b998aa78a3aa5d7f31c5e62ff451e60b1e5e7/docs/v3/contracts/delivery.md)（文件 SHA-256 为 `b6119ce23f04650b52176704e40ff2d347c171b95cb4555cc95becbb0f9285bb`）。原 Issue 明示本页的固定提交与路径，或附同版文件及摘要，补本次范围、差异与接回人。已有证据直接引用。
 
 ## 先定交付范围
 

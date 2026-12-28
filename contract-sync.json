@@ -1,0 +1,49 @@
+{
+  "repository": "fanren-work",
+  "workspace_id": "e25be43b-82b6-419d-9085-bb5c5700b1af",
+  "project_id": "be3d81b3-9bbd-4b58-98f6-6180911cea96",
+  "title": "fanren-work",
+  "folder_id": "ebe16dc2-b84b-4bb9-aa42-df85c32664b7",
+  "contracts_folder_id": "2032cd0d-d0c4-421f-a320-2cfa7619af96",
+  "home_id": "b6c1968b-62be-460c-b044-6f6a4742eb8d",
+  "home_title": "凡人项目制作与验收入口",
+  "anchor": "## 从单集原卡开始",
+  "contracts": [
+    {
+      "path": "docs/contracts/audio.md",
+      "title": "音频制作交付契约",
+      "id": "677bc072-c61a-40e4-a9f5-d8bfba4c9ae9",
+      "previous_sha256": "190b4e2ed9b322d0ef4b44ebb5c2a3e7ad03ed9833aecc4b9eec91b8f2afb23a"
+    },
+    {
+      "path": "docs/contracts/subtitle.md",
+      "title": "字幕制作交付契约",
+      "id": "6598d673-1b43-4375-b029-7cd38bff14e4",
+      "previous_sha256": "4da288955a50f41929cf6e5f89bc6c7379ca34970c7f20053ca4c3d55fb5f207"
+    },
+    {
+      "path": "docs/contracts/cover.md",
+      "title": "封面制作交付契约",
+      "id": "6193c152-1ea4-471e-8900-8d76262d2e2d",
+      "previous_sha256": "c3c4fdc30dfa4731caf6f6815ffe4eeace66c2d1ea1132dea92a0c58f1b913e3"
+    },
+    {
+      "path": "docs/contracts/character-art.md",
+      "title": "角色绘画素材契约",
+      "id": "d06faa95-a2cb-404c-b83d-aca0b01ce2f6",
+      "previous_sha256": "f3ed7bd801228b0b16c45d755e116948fedfb789e07305b50464d4841b5bd6e6"
+    },
+    {
+      "path": "docs/contracts/script.md",
+      "title": "台本制作交付契约",
+      "id": "a24f706a-448d-4ad2-8c15-8c505b70b2e3",
+      "previous_sha256": "12e1074fba533090cf5da54459bf4ac4f94bba3f1f1955808c8a5df6fd75fbc4"
+    },
+    {
+      "path": "docs/contracts/assembly.md",
+      "title": "成品装配交付契约",
+      "id": "b12b2bad-7996-493b-843b-8eb2b623d04c",
+      "previous_sha256": "68481163aeff694611a1ef75200a02e7ddf09260dd8ee2ee592e68135ef878b8"
+    }
+  ]
+}

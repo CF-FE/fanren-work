@@ -13,6 +13,15 @@ from state416 import need, read, save
 from host416 import HOME, ROOT, OWNER, b
 
 
+def checked_exit(observer,job,worker,pid):
+    # Helpers can exit before the worker. Reconcile both samples of the same Job.
+    actual,code,active,total = observer.kernel.sample(job,worker)
+    need((actual,code,active)==(pid,0,0) and total>=2)
+    result = observer.terminal()
+    need(result["total_processes"]==total)
+    return result
+
+
 def same_command(h,argv):
  from ctypes import wintypes as wt
  import ctypes as c
@@ -138,12 +147,11 @@ class Monitor:
              and actual["image"]==self.cfg["interpreter"] and actual["created"]>=info["created"]
              and self.observer.kernel.sample(j.job,self.worker)==(child["pid"],None,2,2))
         self.check()
+        j.allow_helpers()
         save(s.owner/"admit",child)
         wait = win.kernel("WaitForSingleObject",win.D,win.H,win.D)
         self.until(lambda:wait(handle,0)==0)
-        need(self.observer.kernel.sample(j.job,self.worker)==(child["pid"],0,0,2))
-        result = self.observer.terminal()
-        need(result["total_processes"]==2)
+        result = checked_exit(self.observer,j.job,self.worker,child["pid"])
         result.update(command=cmd,label="qwen",time_limit_seconds=b.voice.WALL_SECONDS,
                       requested_private_limit=b.voice.PRIVATE_LIMIT,limit_readback=j.limits,
                       stop_reason=None,observation_failures=[],suspended_before_job_assignment=True)

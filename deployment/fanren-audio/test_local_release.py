@@ -1,0 +1,271 @@
+"""Offline build checks. No Windows task, Guard request, model or speech."""
+import importlib.util
+import json
+from pathlib import Path
+import sqlite3
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+import threading
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+HERE=Path(__file__).resolve().parent
+sys.path.insert(0,str(HERE))
+import local_release as release
+import local_task as task
+import state416 as st
+if sys.argv[1:] == ["--build-only"]:
+    source = tempfile.TemporaryDirectory()
+    tree = shutil.copytree(HERE.parents[1]/"skills/fanren-audio", Path(source.name).resolve()/"skill",
+                           symlinks=True, ignore=shutil.ignore_patterns(".DS_Store", "__pycache__"))
+    CLIENT = tree/"scripts/qa_client.py"
+    CONTENT = None
+else:
+    CLIENT,CONTENT=(Path(v).resolve() for v in sys.argv[1:])
+SKILL=CLIENT.parents[1]
+
+
+class ReleaseFixture(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name).resolve()
+        self.site=self.root/"site"
+        self.site.mkdir()
+        self.out=self.root/"bundle"
+        pins={}
+        for name in ("cert.pem","endpoint.json","quant_factory.py"):
+            path=self.site/name
+            path.write_bytes(b"{}")
+            pins[name]=release.digest(path)
+        for name in ("launcher","interpreter","bridge_python"):
+            pins[name]="a"*64
+        self.cfg=dict(principals=dict(writer="S-1-5-21-1-2-3-1002"),
+                      supervisor=str(uuid4()),launcher=release.INT4,
+                      interpreter="D:/fixture/python.exe",bridge_python="D:/fixture/python.exe",pins=pins)
+
+    def build(self):
+        path=self.site/"site.json"
+        st.save(path,self.cfg)
+        return release.build(SKILL,self.site,self.out,release.digest(path))
+
+
+class OfflineBuild(ReleaseFixture):
+    def test_build_and_entry(self):
+        result=self.build()
+        self.assertFalse(result["enabled"])
+        self.assertEqual(release.skill_pin(SKILL),release.SKILL)
+        program=self.out/"program"
+        self.assertTrue({"route416.py", "transport416.py"}.isdisjoint(release.inventory(program)))
+        for path in self.out.rglob("*.py"):
+            compile(path.read_bytes(),str(path),"exec")
+        for file in (program/"native_qualification.py",self.out/"skill/scripts/audio.py"):
+            subprocess.run([sys.executable,"-I","-B",file,"--help"],stdout=subprocess.DEVNULL,check=True)
+        client=self.out/"skill/scripts/qa_client.py"
+        for name in ("qa416.py", "managed_voice.py", "runtime_local.py"):
+            self.assertIn(release.INT4, (program/name).read_text())
+        spec=importlib.util.spec_from_file_location("offline",client)
+        q=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(q)
+        self.assertEqual(q.RELEASE[1],release.digest(program/"qa416.py"))
+        with patch.object(q,"protected",return_value=b"fake"),patch.object(q.hashlib,"sha256") as hashfn, \
+             patch.object(q.subprocess,"run") as launch,patch.object(q.Path,"is_absolute",return_value=True), \
+             patch.object(q.Path,"resolve",lambda p,**kw:p),patch.object(q.Path,"read_bytes",return_value=b"bridge"):
+            hashfn.return_value.hexdigest.side_effect=[q.RELEASE[1],"a"*64]
+            launch.return_value.stdout=b'{"binding":{}}'
+            q.bridge("preflight",{})
+            self.assertEqual(launch.call_args.args[0],[release.INT4,"-B","-I",q.RELEASE[0]])
+        client.write_bytes(b"changed")
+        with self.assertRaises(PermissionError):
+            release.verify(self.out,result["manifest"])
+
+    def test_monitor_is_local(self):
+        self.build()
+        self.assertTrue((self.out/"skill/scripts/monitor.py").is_file())
+        self.assertFalse((self.out/"program/owner416.py").exists())
+        for p in [self.out/"maintain.ps1",self.out/"program/acl416.ps1"]:
+            for name in ("ScheduledTask","Schedule.Service","RegistrationPassword","StartWatch"):
+                self.assertNotIn(name,p.read_text())
+
+    def test_runtime_refuses_no_site(self):
+        self.build()
+        check=subprocess.run([sys.executable,"-B","-I","-S",self.out/"program/runtime_local.py"],
+                             capture_output=True)
+        self.assertNotEqual(check.returncode,0)
+        self.assertIn(b"wrong managed interpreter",check.stderr)
+
+    def test_wrong_interpreter(self):
+        self.cfg["launcher"]="python"
+        with self.assertRaises(PermissionError):
+            self.build()
+
+    def test_identity_collision(self):
+        self.cfg["principals"]["owner"]=self.cfg["principals"]["writer"]
+        with self.assertRaises(PermissionError):
+            self.build()
+
+
+@unittest.skipIf(CONTENT is None, "requires private 416 input fixtures")
+class LocalRelease(ReleaseFixture):
+    def first_selection(self):
+        base=self.root/"bundle"
+        self.build()
+        issue=st.read(base/"contract.json")["scope"]["issue"]
+        home=base/"tasks"/issue
+        home.mkdir(parents=True,mode=0o700)
+        (home/"inputs").mkdir()
+        source=self.root/"input"
+        source.mkdir()
+        op=str(uuid4())
+        for dst,src in (("content.json",CONTENT),("plan.json",CONTENT.parent/"QA-AUDIO-01-acceptance-v1.json"),
+                        ("script.json",CONTENT.parent/"QA-AUDIO-01.json")):
+            (source/dst).write_bytes(src.read_bytes())
+        files={}
+        for name in ("origin.json","ticket.json","claim.json","review.json","contract","license.json","manifest.json"):
+            st.save(source/name,dict(executions=[op],action="recording.produce",issue=issue,slot=0,
+                                     agent=st.read(base/"contract.json")["scope"]["agent"],expires=2100000000))
+            files[name]=release.digest(source/name)
+        st.save(source/"index.json",dict(issue=issue,operation=op,slot=0,files=files))
+        pin=release.digest(source/"index.json")
+        with self.assertRaises(PermissionError):
+            task.select(base,source,"0"*64)
+        self.assertEqual(task.select(base,source,pin)["attempts"],0)
+        return base,home,source,pin,op
+
+    def test_prepare_rejects_retired_expired_bound_or_duplicate(self):
+        base,home,source,_,op=self.first_selection()
+        ticket=st.read(source/"ticket.json")
+        index=st.read(source/"index.json")
+        ticket.update(job=str(uuid4()),expires=st.read(base/"contract.json")["deadline"])
+        def prepare(**changes):
+            (source/"ticket.json").write_text(json.dumps(dict(ticket,**changes)))
+            index["files"]["ticket.json"]=release.digest(source/"ticket.json")
+            (source/"index.json").write_text(json.dumps(index))
+            return task.select(base,source,release.digest(source/"index.json"),prepare=True)
+        for bad in [dict(expires=1),dict(run=str(uuid4())),dict(agent=str(uuid4())),
+                    dict(job="41ac005d-1262-42b7-9876-720dc3e00c49")]:
+            with self.assertRaises(PermissionError):
+                prepare(**bad)
+        self.assertEqual(prepare()["attempts"],0)
+        with self.assertRaises(FileExistsError):
+            prepare()
+        st.save(home/"work"/"0.claim",{})
+        with self.assertRaises(PermissionError):
+            prepare()
+
+    def test_select_and_replay(self):
+        base,home,source,pin,op=self.first_selection()
+        with self.assertRaises(FileExistsError):
+            task.select(base,source,pin)
+        self.assertTrue(task.rollback(base)["stopped"])
+        with self.assertRaises(PermissionError):
+            task.select(base,source,pin)
+
+    def test_accept_then_select_without_mp3(self):
+        self.accept_sequence(False)
+
+    def test_seal_before_publish(self):
+        self.accept_sequence(True)
+
+    def accept_sequence(self,race):
+        base,home,source,pin,op=self.first_selection()
+        self.assertTrue((home/"work/monitor").is_dir())
+        key=dict(execution=op,job=str(uuid4()),run=str(uuid4()))
+        wav="c"*64
+        with st.closing(st.database(home,True)) as db,db:
+            db.execute("INSERT INTO attempts VALUES(0,?,?,?,?)",(op,"{}",wav,"fixture"))
+        st.save(home/"work/monitor/0.process",dict(identity=key,execution=op,wav_sha256=wav,
+                processes_after=0,business_accepted=False))
+        (home/"work/0").mkdir()
+        final=dict(binding=dict(request=dict(operation=op)),receipt_ref="fixture",wav_sha256=wav)
+        st.save(home/"work/0/final",final)
+        item=dict(issue=st.ISSUE,identity=key,execution=op,wav_sha256=wav,
+                  final=st.sha256(json.dumps(final,sort_keys=True,separators=(",",":")).encode()).hexdigest(),
+                  receipt_ref="fixture",decision="accepted",receipt_verified=True,artifact_verified=True,
+                  receipt_review=str(uuid4()),artifact_review=str(uuid4()),acceptance=str(uuid4()))
+        dest=home/"inputs/0.accepted.json"
+        def submit(**changes):
+            path=source/str(uuid4())
+            st.save(path,dict(item,**changes))
+            return task.accept(base,path,release.digest(path))
+        for change in [dict(execution=str(uuid4())),dict(identity={}),dict(receipt_verified=False),
+                       dict(artifact_verified=False),dict(acceptance=item["receipt_review"])]:
+            with self.assertRaises(PermissionError):
+                submit(**change)
+            self.assertFalse(dest.exists())
+        second=str(uuid4())
+        index=st.read(source/"index.json")
+        index.update(operation=second,slot=1)
+        for name in ("origin.json","ticket.json"):
+            path=source/name
+            path.write_text(json.dumps(dict(st.read(path),slot=1,executions=[second])))
+            index["files"][name]=release.digest(path)
+        (source/"index.json").write_text(json.dumps(index))
+        pin=release.digest(source/"index.json")
+        with self.assertRaises(FileNotFoundError):
+            task.select(base,source,pin)
+        self.assertFalse(any(base.rglob("*.mp3")))
+        if race:
+            # Pause at the actual publication syscall, after the last precheck.
+            stopped=threading.Event()
+            link,once=task.os.link,st.once
+            def signal(path,value):
+                once(path,value)
+                if path==home/"work/monitor/STOP":
+                    stopped.set()
+            with ThreadPoolExecutor(1) as pool,patch.object(st,"once",signal):
+                def publish(src,target):
+                    self.assertEqual(target,dest)
+                    self.sealing=pool.submit(st.seal,home,key)
+                    self.assertTrue(stopped.wait(3))
+                    return link(src,target)
+                with patch.object(task.os,"link",publish),self.assertRaises(PermissionError):
+                    submit()
+                self.sealing.result(timeout=3)
+            self.assertEqual(st.read(dest),item)
+            self.assertEqual(st.read(home/"work/monitor"/(op+".unknown")),dict(identity=key,status="UNKNOWN"))
+            self.assertTrue(st.verify(home)["unresolved"])
+            with self.assertRaises(PermissionError):
+                st.accepted(home,0)
+            with self.assertRaises(PermissionError):
+                task.select(base,source,pin)
+            self.assertEqual(st.read(base/"active.json")["operation"],op)
+            return
+        self.assertEqual(submit(),dict(accepted_slot=0,execution=op))
+        original=dest.read_bytes()
+        self.assertEqual(submit()["accepted_slot"],0)
+        with self.assertRaises(PermissionError):
+            submit(acceptance=str(uuid4()))
+        self.assertEqual(dest.read_bytes(),original)
+        self.assertEqual(task.select(base,source,pin)["attempts"],1)
+        self.assertEqual(st.read(base/"active.json")["operation"],second)
+
+    def test_preserve_pending(self):
+        home=self.root/"Multica"
+        home.mkdir()
+        profile=st.read(HERE/"profiles/416.json",task.PROFILE)
+        issue=profile["scope"]["issue"]
+        base=home/"tasks"/issue
+        base.mkdir(parents=True,mode=0o700)
+        (base/"contract.json").write_bytes((HERE/"profiles/416.json").read_bytes())
+        op=str(uuid4())
+        st.save(home/"active.json",dict(issue=issue,operation=op,contract=task.PROFILE,slot=0))
+        st.bind(home)
+        st.initialize(home=base)
+        with st.closing(st.database(base,True)) as db,db:
+            db.execute("INSERT INTO attempts VALUES(0,?,?,NULL,NULL)",(op,'{"request":{}}'))
+        for _ in range(2):
+            status=task.rollback(home)
+            self.assertTrue(status["unresolved"] and status["stopped"])
+            self.assertEqual(status["attempts"],1)
+        self.assertEqual(st.read(base/"work/monitor"/(op+".unknown"))["identity"]["execution"],op)
+        with self.assertRaises(FileExistsError):
+            st.initialize(base)
+
+
+if __name__=="__main__":
+    unittest.main(argv=[sys.argv[0]],verbosity=2)

@@ -1,7 +1,5 @@
 # 凡人项目创作资料与使用顺序
 
-> V3 新件查[现行制作指南](https://github.com/CF-FE/workflow-by-multica/blob/main/projects/fanren-work/docs/production-reference-guide.md)。本页保留已有项目记录与资产入口。
-
 本页是 Multica 执行者可直接读取的项目资料入口。不依赖个人协作空间或 Hindsight 权限。GitHub 仓库维护共用规范、可公开复用的资料与版本；Multica 原 Issue 记录当次任务、获准底本／采用件、负责人和验收。两者职责不同。
 
 ## 凡人项目负责人的项目职责
@@ -37,22 +35,22 @@
 
 原件留在获准持有方，受限材料只向具权承办人交付同版入口或获准附件，承办人实核可读，独审人另核同版证据。换手须新持有人签收并确认可读。持有人未证由负责人接回并留复查点，取件受阻不撤销有效业务决定。找不到实际供给方时，负责人当轮验证获准替代途径，或沿原卡向有权方实提最小取舍并核送达。巡查不能代替供料或请示。恢复原件只补同版证据，不扩大许可。
 
-- **项目声线**按稳定角色 ID 和旁白分别维护。原卡索引关联合同版本与摘要、批准原号与范围、持有人、登记版本及参考音摘要。采用 Base 固定参考时，由负责人核[生效模型 registry 的 references](../skills/qwen-tts-skill/references/production-details.md) 中 Library ID、参考路径与批准哈希的绑定。
+- **项目声线**按稳定角色 ID 和旁白分别维护。原卡索引关联合同版本与摘要、批准原号与范围、持有人、登记版本及参考音摘要。采用 Base 固定参考时，由负责人核[生效模型 registry 的 references](references/production-details.md) 中 Library ID、参考路径与批准哈希的绑定。
 - **同版恢复**由负责人按项目、稳定对象、用途和版本核对原交件。优先沿用可读原件，也可从已获准的交付包、备份或资料库逐件核同版副本。先以独立可信记录锁定完整 SHA-256，持有方在获准隔离入口实读复算，按依赖核一致性。副本可分处保管，原卡只记来源、版本、摘要、可读范围和下一手。无需旧库在线或找齐所有副本。可读性、登记生效、实际使用分别验收。
-- **新增来源**先核新增对象号、持有人、回程和真实可达性。优先找无法从文本还原的参考音。缺可达上游时明确来源阻塞，不能把截止查漏当供料。参考音可单独接回定位，合并限次核查。新配方按[固定声线恢复](../skills/qwen-tts-skill/references/production-details.md#固定声线恢复)核独立依据与新版本，不补造历史。
+- **新增来源**先核新增对象号、持有人、回程和真实可达性。优先找无法从文本还原的参考音。缺可达上游时明确来源阻塞，不能把截止查漏当供料。参考音可单独接回定位，合并限次核查。新配方按[固定声线恢复](references/production-details.md#固定声线恢复)核独立依据与新版本，不补造历史。
 - **恢复缺口**只挡依赖该件的动作。历史书证覆盖的选择和文本不反复取证。未读不判灭失，失配先隔离对账，缺读权就由有权持有方原位核证。复用原号和已耗记录，未经授权不扫盘、不触事故保护区、不复制受限件。缺项只能据实重建为禁用新版本，经独审及适用决定后再核生效。样片辅助替代须另决，不得冒作原版。
-- **自主重建**先复用有效登记。已获准入口无法提供本次有效登记时，负责人当轮在获准受控目录建立隔离候选，原卡只引脱敏索引，无须等旧管理员或证明旧库灭失。按[制作依据](../skills/qwen-tts-skill/references/production-details.md#输入与声线)逐项核原件、许可、独审、撤销与在途，确保唯一写者、唯一生效来源和可回退后，在委托内切换并读回。保留旧账，重现时只读对照。
-- **本集输入**在原逐轮清单将冻结话轮映射到对应角色和获准声线版本，核本集适用范围，引用原索引。历史样片、摘要或重建稿不能单独放行录音。模型登记、本集输入核对、[受管录音](https://github.com/CF-FE/workflow-by-multica/blob/main/projects/fanren-work/docs/contracts/audio.md)的实际写入回执和同版独审分别核证，互不替代。
+- **自主重建**先复用有效登记。已获准入口无法提供本次有效登记时，负责人当轮在获准受控目录建立隔离候选，原卡只引脱敏索引，无须等旧管理员或证明旧库灭失。按[制作依据](references/production-details.md#输入与声线)逐项核原件、许可、独审、撤销与在途，确保唯一写者、唯一生效来源和可回退后，在委托内切换并读回。保留旧账，重现时只读对照。
+- **本集输入**在原逐轮清单将冻结话轮映射到对应角色和获准声线版本，核本集适用范围，引用原索引。历史样片、摘要或重建稿不能单独放行录音。模型登记、本集输入核对、[受管录音](contracts/audio.md)的实际写入回执和同版独审分别核证，互不替代。
 
 ## 单集交付契约
 
 在 Multica 共享知识库从「凡人项目制作与验收入口」查 `fanren-work/交付契约/` 中的台本、音频、字幕、插画与封面、角色绘画素材及装配条款。通用页在工作区根目录下的 `交付契约/`。先核原卡指定的提交、路径或源摘要，冲突或需核原字节时取定版原件，缺读权由委派方补获准附件。
 
-项目契约只在 [workflow-by-multica](https://github.com/CF-FE/workflow-by-multica/blob/main/docs/v3/contract-sync.md) 维护。契约定稿推送后只提醒公子，由公子决定是否更新知识库及具体范围。获准后从 workflow-by-multica 仓库根目录运行 `python3 -B scripts/sync_contracts.py --manual`，核差异后选页发布，回车取消。`--check` 只读核验。当前项目仓库不安装自动发布钩子。只同步可向整个工作区共享的条款。项目原料、私有附件、运行记录和批准留在原入口。不要在知识页直接改约。
+本仓维护项目契约。契约定稿推送后只提醒公子，由公子决定是否更新知识库及具体范围。获准后从 workflow-by-multica 仓库根目录运行 `python3 -B scripts/sync_contracts.py --project-dir ../fanren-work --manual`，核差异后选页发布，回车取消。`--check` 只读核验。当前项目仓库不安装自动发布钩子。只同步可向整个工作区共享的条款。项目原料、私有附件、运行记录和批准留在原入口。不要在知识页直接改约。
 
 按[成果对照表](../README.md#单集制作与独立验收)选定专业契约和 Skill。原卡写明本次采用依据与差异，模拟替代项注明验法和未验范围，不能沿用到正式交付。封面全部文字使用免费可商用的开源字体，按封面契约核实实际文件与许可。临时录音岗位按音频契约核单件授权、执行条件与退出。项目契约不自动变更在途约定。
 
-音频任务按[音频契约](https://github.com/CF-FE/workflow-by-multica/blob/main/projects/fanren-work/docs/contracts/audio.md)定版，原卡只补本集差异。按[音频 Skill](https://github.com/CF-FE/workflow-by-multica/blob/main/projects/fanren-work/skills/fanren-audio/SKILL.md)核首件、输入和回程。状态未知先按原号对账，停令继续有效。
+音频任务按[音频契约](contracts/audio.md)定版，原卡只补本集差异。按[音频 Skill](../skills/fanren-audio/SKILL.md)核首件、输入和回程。状态未知先按原号对账，停令继续有效。
 
 ## 新篇章原料一次性交办
 
@@ -71,13 +69,13 @@
 
 封面主画可按插画交付。原卡明确单交插画、交成品封面或两者都交，分别核用途和验收。插画转封面须补排版、缩图及验收，不能拿插画包直接装配。按[韩立 C001 素材卡](art/C001-han-li.md)的分期办法核角色与本镜变化。该示例卡仅适用于灵界·魔劫初期的韩立，观察者不可误作施术者，临时瞳色不延用为常态。
 
-后续单集按[插画与封面契约](https://github.com/CF-FE/workflow-by-multica/blob/main/projects/fanren-work/docs/contracts/cover.md)交办，新绘与重绘按[角色绘画素材契约](https://github.com/CF-FE/workflow-by-multica/blob/main/projects/fanren-work/docs/contracts/character-art.md)准备人物资料。在途沿原约定。仅换字保留获准底图，复核用字、排版和受影响部分。
+后续单集按[插画与封面契约](contracts/cover.md)交办，新绘与重绘按[角色绘画素材契约](contracts/character-art.md)准备人物资料。在途沿原约定。仅换字保留获准底图，复核用字、排版和受影响部分。
 
 - **负责人**　原卡固定契约版本和本集关键一幕，指定同阶段角色依据、文案、用途和接回人。向设计与独审提供可读的同版材料。核收时分别明确单集成图、人物参照和篇章方向的采用范围，留下后续可复用的版本与变化。
 - **设计师**　从冻结台本选出本集独有的动作或反应。新角色先查源建卡，同阶段角色实看已确认参照，只补变化。按当场归属、形态和时点取舍。本人实看高清与两张 160px 图，具名自检并交分层源，自检不代独审。
 - **质量岗**　由未参与该版制作或修订者独审。按约先看遮题图，再核带字缩图和高清。对照同阶段人物与篇章样板，核主戏、动作归属、缩图可读性、装帧和人物差异。写明证据、影响与未验项，不代签采用。
 
-按[视觉 Skill](https://github.com/CF-FE/workflow-by-multica/blob/main/projects/fanren-work/skills/fanren-visual/SKILL.md)选镜、制图和验收，按[固定版式](../skills/fanren-yanyi-storytelling/references/series-cover-fixed-layout.md)核排字。选用[魔金山脉封面制作案例](../assets/covers/production-case.md)与[项目参考](../skills/fanren-yanyi-storytelling/references/fanren-cover-references.md)时注明图号、版本及参考部位。调整整篇方向，先以同一剧情和文案比较方向样张，再按已确认的范围扩批。
+按[视觉 Skill](../skills/fanren-visual/SKILL.md)选镜、制图和验收，按[固定版式](references/series-cover-fixed-layout.md)核排字。选用[魔金山脉封面制作案例](../assets/covers/production-case.md)与[项目参考](references/fanren-cover-references.md)时注明图号、版本及参考部位。调整整篇方向，先以同一剧情和文案比较方向样张，再按已确认的范围扩批。
 
 ## 真人听审与放行
 
@@ -92,7 +90,7 @@
 | 选声、配音、校对 | 人物与配音统一维护入口、人物声音关联索引、校对词典 | 先按角色 ID、时期及原卡采用回执复用；字号与读音、别名与身份分别核，不以候选或相似预置代替采用 |
 | 听审与后期 | 局部响度与表演动态规范；同场相邻的完整话轮 | 同版对照可懂度与局部落差，仅修受影响的句段，保留表演动态，不因一个低谷重做整轨 |
 
-找不到原件时，只在原卡补该动作所需输入：内容类别、版本、适用范围和执行者可读的入口，不要求访问个人资料库。项目现成入口见[制作工作流](../workflows/README.md)、[角色样片归档规范](voice-sample-archive.md)和[获准公开的角色样片](../assets/voice-samples/README.md)。
+找不到原件时，只在原卡补该动作所需输入：内容类别、版本、适用范围和执行者可读的入口，不要求访问个人资料库。项目现成入口见[制作工作流](../README.md#单集制作与独立验收)、[角色样片归档规范](voice-sample-archive.md)和[获准公开的角色样片](../assets/voice-samples/README.md)。
 
 ## 公共资料与归档边界
 

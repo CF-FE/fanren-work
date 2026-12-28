@@ -1,0 +1,37 @@
+{
+  "workflows": {
+    "4a2e1770-6805-458e-9fca-13a026a21a6d": [
+      "team_dispatch",
+      "review_role",
+      "review_authorization",
+      "read_candidate",
+      "review_loop",
+      "fanren_review_report",
+      "pass",
+      "scoped_closeout",
+      "return_for_rework",
+      "fanren_resubmit_or_block",
+      "fanren_block_handoff",
+      "workspace_permissions",
+      "metadata_encoding",
+      "decision_handoff",
+      "review_available_parts",
+      "review_routes"
+    ]
+  },
+  "paragraphs": {
+    "fanren_review_report": "每轮只审查当前候选及受修订影响的边界，报告指出候选Run/哈希、通过/失败/必验未验、可执行修改清单、预期/实际及证据；本人未参与该版本制作。报告先成功写入本Issue评论并取得comment ID。失败报告须包含给原执行者的完整交接：仅修正列出的缺陷、保留验收标准、更新review_submission（executor_agent_id/candidate_run_id/artifacts的path及sha256/report_comment_id）、按原单返回复审（常规只切 in_review；具名例外同次设状态及人员）、不自行done、不得改review_loop计数。仅 fanren-work 团队派审的受派成员用普通回复在派审原线程交具名报告并原生点名现任队长，核实际接手，不用 /note 静默交回。负责整卡状态的队长或具名主审用 /note 留档后办理状态，避免提前派发。运行时验证项目沿用原有 /note 留档。转 blocked 后须按下述分支交接。回复型Run按平台要求用正确parent。仅completed或作者自述不代表通过。",
+    "scoped_closeout": "限定范围收尾：若本项目有权人已明确授权按限定范围关卡，按项目授权核同版签认、产物与保留项。由具名负责人按该范围办理 done 并回填，原独审结论、未验项和全项通过计数保留，不写全项 passed。只有交付签认且缺关卡授权时，沿原线程交负责人向有权人请示。",
+    "fanren_resubmit_or_block": "执行者修改后写入新的review_submission、回传修正证据并送回 in_review（常规只改状态），原生工作流会把复审交回质量团队；原单已指定个人时，送审者同次设置 in_review 和具名审查员，再由该人复审，按新候选独立复审。自动返工最多3轮；第3轮修改后仍不通过、需要新增授权/凭据/外部决策、原执行者不明或不可调用、独立性不成立时，写 last_result=blocked 和原因，沿原卡转为 blocked，停止自动返工，并在同一轮完成以下交接。",
+    "fanren_block_handoff": "【转阻塞的交接】队长（具名独审时由该审查人）核对同一卡、候选和卡点。先写明剩余动作，再按同一原卡、候选版本和具体动作核对请示、在途 Run 或有效签收；三者匹配并能读回原 ID 才沿用。交付入账、收到产物或旧阶段 Run 不能替“判断可否关卡”签收。已经 blocked 时收到新签认，同样复查剩余动作。只有仍有必须完成且确实无法推进的动作才保留 blocked。当前动作没有有效交接时，在原卡用普通回复原生 @ 一名能推进的接续人，写清卡点、下一动作及解除条件；整集范围判断优先交现任项目负责人。找不到具名接续人时，必须原生 @ 公子（本工作区 member e4bbeb4b-52ec-44bd-94c1-0795c376ed05），至少知会卡点、影响及缺的对口；确需公子决定时附一个明确问题。已有向公子送达的同一请示则沿用。静默备注或纯文字称呼不能代替交接。发送后核对原评论、实际被提及的身份及派发结果：Agent 查关联 Run，成员查原生提及通知能取得的回执；投递与本人已读、接手分别计。响应不明先沿原评论或幂等键对账，禁止换键重派。"
+  },
+  "dsh": {
+    "57fee1c5-429c-4f28-86a6-1194def8b3bd": [
+      "dsh-ops/audio-review-instructions.md",
+      "workspace-prompts/dsh-reviewer-fanren.txt"
+    ],
+    "d38e8d44-5d4b-4c02-9377-c77aa7abbba5": [
+      "workspace-prompts/dsh-reviewer-fanren.txt"
+    ]
+  }
+}

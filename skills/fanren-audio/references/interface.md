@@ -127,11 +127,9 @@ python3 -B -m unittest discover -s tests -v
 
 ## 岗位操作
 
-### 禁用安装与回退
+### 安装与回退
 
-- 本包八件为 SKILL.md、references/{interface,production}.md、scripts/{audio,qa_client,stage_qa}.py、tests/{test_audio,test_qa_client}.py。Win 维护人核受管 Git 同提交可取，独审后在 fanren-repo 取包器仅更新目标音频岗的 fanren-audio 固定提交和聚合 pin，复核其余组合未变。缓存按新 REV 隔离，不覆盖旧树。目标岗本人在独立 Run 使用 read_fanren_skill，唯一参数 skill=fanren-audio。核返回 commit、逐件 sha256、directory 与 python_executable；不接受转发目录、附件或自行安装。旧 pin 拒绝新版是预期行为。
-- Python 3.11 标准库，Win 核 3.11.15 隔离环境。编码与复验需受控 PATH 的 ffmpeg、ffprobe 8.1.2，核 docs/locks/ffmpeg-8.1.2-sources.json。生成宿主另核 docs/locks/qwen-tts-int4-win64-py311-cu128.lock.txt、CUDA 设备/显存、包导入及权重实际加载；项目保管方按独立清单核模型、合同和许可。Skill 不读权重、密钥或原账。岗只读冻结件与程序，只写自己的新候选与交件目录。先用 --help 和独立临时目录 tests/test_audio.py 验安装。
-- 回退先由维护端停新，监督端核原操作号、Job 终态、余进程、扣用和产物，未知继续封停。保留运行目录及全部回执。恢复目标岗的 0.3.0 取包映射（见下），其他角色与 Skill 维持原映射，不恢复旧授权。
+按同版完整包核对文件清单和摘要。源码默认禁用生成。维护人停新后按原号核 Job、余进程、用量与产物，结果不明继续停新。仅回退已验证的兼容版本，保留原账与回执，不恢复旧授权。
 
 ### 操作顺序
 
@@ -144,7 +142,7 @@ python3 -B -m unittest discover -s tests -v
 
 ### 受管边界
 
-同一固定入口经同版 qa_client.py 派发，文件名为兼容旧包保留。CLI 不接收卡号、授权范围、密钥、连接或账根。任务由受保护的 active.json 绑定已核契约、原号和顺序，切换任务仅更新受管数据。首件、批次、修订都要求完整原件、合同、原生授权、已报领用和工具内置进程监控。默认同 Run；仅原卡明确核准的未生成续办可核对受保护恢复记录和原领用回执，在本人新 Run 绑定一次。旧回执不能再次领用，不能作为新的生成权。当前仅支持已批准的本地中文 CustomVoice 逐槽契约，不外推到克隆或正片。无直接模型回落。
+同一固定入口经同版 qa_client.py 派发，文件名为兼容旧包保留。CLI 不接收卡号、授权范围、密钥、连接或账根。任务由受保护的 active.json 绑定已核契约、原号和顺序，切换任务仅更新受管数据。首件、批次、修订都要求完整原件、合同、原生授权、已报领用和工具内置进程监控。默认同 Run；仅原卡明确核准的已出票未消费续办，在独审通过、原号无消费且无在途后，由本人凭受保护记录接续一次。保留原绑定与历史停机证据。新 Run 只追加一次派发凭据，原行仅补实物摘要和回执。旧回执不能再次领用，不能作为新的生成权。当前仅支持已批准的本地中文 CustomVoice 逐槽契约，不外推到克隆或正片。无直接模型回落。
 
 出现 UNKNOWN 时执行 `-B -I scripts/audio.py receipt --operation 原号`，从当前任务持久记录取回原请求，并由受管桥核原 Job、同 Run 与 Guard 回执。回执只取证，不重发、不退还额度或清锁。若权限已撤或无终态，沿原卡保留 UNKNOWN 并核账。recover 只核材料，不代替 receipt。
 
@@ -157,8 +155,4 @@ python3 -B -m unittest discover -s tests -v
 "$P" -B -I scripts/audio.py handoff --script turns.json --turns-sha256 "$T" --manifest selected.json --manifest-sha256 "$M" --output-dir candidate --mp3-sha256 "$MP3"
 ```
 
-416 只在获准的实际验收中使用同一入口。QA101 first、QA102 batch、QA102 原音采用后 revise。分别用独立原号，验收配置见同版受管端 profiles/416.json。临时权限不得扩展至其他任务。用毕先停 Win 再停 Mac，留证并保留工具。
-
-### 0.4.0 禁用安装和复验
-
-仅工程隔离环境运行 `-B -I -m unittest discover -s tests`。合成桥仅用于离线回归，临时树固定一次测试绑定后切换两个隔离任务。无真实录音。只安装双文件可使用 `-B -I -S scripts/stage_qa.py 新目录 audio.py摘要 qa_client.py摘要`。本工程候选 RELEASE=None，发行绑定及变更后摘要须另审。Win 获准发行后另起本人 Run 核全包逐件、聚合、版本与帮助。若须回退目标岗，恢复 7d5f6673d634e8d82daa81ae99241e018f2d3805，聚合 15355c9bbbea04d6ec6157cb53ab99f35c278f5ebc0fed97f3203a83f393e9eb，另目录读回五件。
+416 仅在获准的非正片验收中使用本岗安装版。QA101 首件、QA102 第二句、QA102 采用后定向返修各用原定执行号。到期停新，保留原账与回执，不自动续办。工具内部的依赖探测可以产生短时辅助进程，按原号和生成调用记录核次数，退出时核整个 Job 无残留。

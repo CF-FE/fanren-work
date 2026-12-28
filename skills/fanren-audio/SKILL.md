@@ -2,7 +2,7 @@
 name: fanren-audio
 description: 制作与复核凡人演义说书单集音频，处理冻结口播、角色配音、对白语速、局部质量、择版和母带装配，交付同版 WAV、MP3 与逐轮时间轴。用于实际配音、候选修复或已有音轨核收；不负责改写剧情、封面制图或发布。
 metadata:
-  version: "0.6.0"
+  version: "0.6.1"
 ---
 
 # 凡人单集音频
@@ -11,7 +11,7 @@ metadata:
 
 ## 本机独立履约
 
-原卡指定受管安装版时，在本岗工作目录执行固定入口。仓库源码本身不启用生成。使用部署指定的 Python 和 Skill 目录，禁止手工填写工单、数据库位置、身份或权限。当前实测范围仅限已登记的非正片预置音色。
+配音岗独占生产调用权。只有本件获派且获授权的配音岗可生成、重录或恢复生产。维护、独听和核收均不代录。原卡指定受管安装版时，在本岗工作目录执行固定入口。仓库源码本身不启用生成。使用部署指定的 Python 和 Skill 目录，禁止手工填写工单、数据库位置、身份或权限。当前实测范围仅限已登记的非正片预置音色。
 
 ```powershell
 & $Python -I -B "$Skill\scripts\station.py" status
@@ -98,6 +98,6 @@ python3 scripts/audio.py verify --script turns.json --turns-sha256 "$TURNS_SHA25
 
 [生产依据与实读来源](references/production.md) · [本地程序、交接格式与证据边界](references/interface.md) · [运行自检](tests/test_audio.py)
 
-## 8. 统一岗位入口 0.4.0
+## 8. 离线核料与交件
 
-先看[安装、受管边界和恢复](references/interface.md#岗位操作)。使用取包器返回的 Python 3.11，以 `-B -I scripts/audio.py` 运行。先 recover 核料，再分 first、batch、revise 请求独立受管作业。同一客户端按受管任务契约逐轮请求，出现不明结果先用 receipt 按原号只读核退。当前为禁用候选，未绑定时拒绝生成。已有采用件用 replace 逐槽另存清单，check 检查，assemble 输出全新目录，handoff 核对指定轨并交回。QA 专件与正片隔离，严禁拿生成命令试通道。
+先看[安装、受管边界和恢复](references/interface.md#岗位操作)。使用取包器返回的 Python 3.11，以 `-B -I scripts/audio.py` 运行。先 recover 核料。受管安装版按上方 station 入口执行，不串行重放底层命令。同一客户端按受管任务契约逐轮请求，出现不明结果先用 receipt 按原号只读核退。当前为禁用候选，未绑定时拒绝生成。已有采用件用 replace 逐槽另存清单，check 检查，assemble 输出全新目录，handoff 核对指定轨并交回。QA 专件与正片隔离，严禁拿生成命令试通道。

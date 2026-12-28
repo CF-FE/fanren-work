@@ -122,16 +122,34 @@ def continuation(n, op):
     if n != 0 or not ACTIVE or not (HOME/"inputs"/"resume.json").is_file():
         return None
     raw = protected(HOME/"inputs"/"resume.json")
-    require(hashlib.sha256(raw).hexdigest()=="f06eae68bb55686bc0b3e0fdd498fc59e13bc9652a1111816d6bf8b45a3dc89e")
+    require(hashlib.sha256(raw).hexdigest()=="8d2b85a6e28adaafeae9eb2e384ce8b4e9b6e49eed8ad7acbecfa425ce11ed5d")
     record = json.loads(raw)
     require(record["operation"]==op and hashlib.sha256(protected(HOME/"work"/"0.claim")).hexdigest()==record["claim_sha"])
     return record
 
 
+def original(raw, record):
+    require(hashlib.sha256(raw.encode()).hexdigest()==record["binding"])
+    old = json.loads(raw)
+    require(old["job"]==record["job"] and old["run"]==record["prior_run"])
+    return old
+
+
+def resumed(raw, record):
+    old = original(raw,record)
+    work = HOME/"work"
+    run = identifier(json.loads(protected(work/"resume.run")))
+    require(run not in (record["run"],record["prior_run"])
+            and protected(work/"resume.dispatch")==run.encode())
+    return dict(old,run=run)
+
+
 def pending(db, record, binding):
     row, = db.execute("SELECT slot,operation,binding,wav,receipt FROM attempts").fetchall()
     require(row[:2]==(0,record["operation"]) and row[3:]==(None,None))
-    require(hashlib.sha256(row[2].encode()).hexdigest()==record["binding"] and json.loads(row[2])==binding)
+    old = original(row[2],record)
+    require(binding=={k:old[k] for k in ("scope","request","direction","action")})
+    return row[2]
 
 
 def transact(db, request, n, recovery):
@@ -139,7 +157,8 @@ def transact(db, request, n, recovery):
     if recovery:
         row = db.execute("SELECT binding,wav,receipt FROM attempts WHERE operation=?", (op,)).fetchone()
         require(row)
-        binding = json.loads(row[0])
+        record = continuation(n,op)
+        binding = resumed(row[0],record) if record else json.loads(row[0])
         require(binding["request"] == request and "job" in binding)
         reply = bridge("receipt", binding)
         check_terminal(reply)
@@ -155,10 +174,10 @@ def transact(db, request, n, recovery):
         db.execute("BEGIN IMMEDIATE")
         record = continuation(n,op)
         if record:
-            pending(db,record,binding)
+            raw = pending(db,record,binding)
             work = HOME/"work"
             run = identifier(os.environ["MULTICA_TASK_ID"])
-            require(run != record["run"] and json.loads(protected(work/"resume.run"))==run)
+            require(run not in (record["run"],record["prior_run"]) and json.loads(protected(work/"resume.run"))==run)
             # Exclusive, never removed, even on a lost reply.
             with (work/"resume.dispatch").open("xb") as mark:
                 mark.write(run.encode())
@@ -186,8 +205,12 @@ def transact(db, request, n, recovery):
                    supervisor=identifier(pre["supervisor"]), subject_sha256=digest(pre["subject_sha256"]),
                    expires=pre["expires"])
     require(binding["supervisor"] != SCOPE["agent"])
-    with db:
-        db.execute("UPDATE attempts SET binding=? WHERE operation=?", (json.dumps(binding), op))
+    if record:
+        # The original binding remains immutable. Only the admitted Run changes.
+        require(binding==resumed(raw,record))
+    else:
+        with db:
+            db.execute("UPDATE attempts SET binding=? WHERE operation=?", (json.dumps(binding), op))
     require(time.time() < binding["expires"])
     current()
     reply = bridge("dispatch", binding)

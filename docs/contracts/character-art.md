@@ -1,7 +1,5 @@
 # 角色绘画素材契约
 
-> 本页已冻结。V3 新件在 [workflow-by-multica](https://github.com/CF-FE/workflow-by-multica/blob/main/projects/fanren-work/docs/contracts/character-art.md) 选版和维护。下文保留迁移时的条款和链接。[迁移前原文](https://github.com/CF-FE/fanren-work/blob/039d5d398a081d7e57d132297b966c781fc1e530/docs/contracts/character-art.md)仅供核对，在途件按原卡指定提交或附件执行。
-
 v1.2 · 2026-12-23 · 凡人项目负责人维护
 
 **首次画到可辨认的新角色，先查描述，整理成可追溯的绘画素材卡，再确定该角色的具体画法。** 人物、妖兽、器灵和有独立身份的化身均适用。复用已有角色时读原卡，只补新时期、新形态、伤势或装备变化。无名群像按阵营留共用特征，剧情需要单独辨认时再立卡。
@@ -13,7 +11,7 @@ v1.2 · 2026-12-23 · 凡人项目负责人维护
 3. 按下表选用相关条目。长期资料按角色和阶段维护，本镜交接留原简报，不逐集复制整卡。开画前列出本镜主动作、可见物和禁画项。**会用、持有、此刻发动分开核。** 资料卡供选材，不能把角色一生的能力叠到一张图上。
 4. 设计师在原卡引用素材卡版本、章段、参照和本镜差异。独审人核形态、归属、数量、左右、尺度、遮挡和前后状态，列出未验项。错人、错时、错主、数量影响剧情或关键动作误读须纠正。负责人核收版本和适用范围，列出需重核的后续集次。试稿不得自动转正。
 
-**单独交角色图。** 沿用[通用交付契约 v1](https://github.com/CF-FE/multica-4-dot/blob/4905618aeb8d79e4b9f1beeaa496873cf2f74b5e/docs/v3/contracts/delivery.md)。原卡给定身份、阶段、许可、用途和接收人。设计师按[角色素材接口](../../skills/fanren-visual/references/program.md#独立角色素材卡)交单帧 PNG 原件 `art.png`、`source.json` 与两件摘要。可非方形。独审人另取原卡依据和源图，核字节、实看同阶段特征与禁画项，具名回证。只整理文字资料卡时核来源、身份与适用范围，不要求为建卡出图。
+**单独交角色图。** 沿用[通用交付契约 v1](https://github.com/CF-FE/workflow-by-multica/blob/bc6b998aa78a3aa5d7f31c5e62ff451e60b1e5e7/docs/v3/contracts/delivery.md)。原卡给定身份、阶段、许可、用途和接收人。设计师按[角色素材接口](../../skills/fanren-visual/references/program.md#独立角色素材卡)交单帧 PNG 原件 `art.png`、`source.json` 与两件摘要。可非方形。独审人另取原卡依据和源图，核字节、实看同阶段特征与禁画项，具名回证。只整理文字资料卡时核来源、身份与适用范围，不要求为建卡出图。
 
 ## 角色素材卡与本镜交接
 
