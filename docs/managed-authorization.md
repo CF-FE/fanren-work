@@ -10,7 +10,7 @@
 
 ## 正式写入
 
-当前负责人使用已核对的运行目录和当前任务身份。沿现有原件调用，禁止将生产命令当作探针。
+当前负责人使用已核对的运行目录和当前任务身份。沿现有原件调用，禁止将生产命令当作探针。正式冻结核负责人原帖、附件与制作输入摘要。封面交件、内审、制图、采用分别核权，最终 PNG 须与装配索引一致。整集接受核 `episode.accept` 与 `acceptance_execution`。手工改帖、直调工具和旧包不推定受控。
 
 - Mac 台本用同目录 freeze_script.py plan 或 receipt，参数 --parent、--attachment、--sha、--version，附件在另一分支时加 --attachment-comment。仅 freeze 会提交冻结评论。动作 artifact.freeze，用途 internal_script_freeze。制作前核真实输入版本、清单及冻结摘要，原生手工发帖不能证明已受管。
 - Win 在 D:/fanren-workspace/cover-guard 运行 cover_index.py plan 集号 版本 评论UUID 附件UUID。按 cover.adopt 和 episode_cover_only 核原生批准、独审及最终 PNG。apply 会实际写入装配索引。确认写者、索引摘要、原卡和 Guard 回执，不从交件或工具可见性推定正式采用。
@@ -19,7 +19,7 @@
 
 ## 旧登记只读对账
 
-P023 已登记一次，余量零。四槽及 9517ceed 不解禁。保留原账和停令。仅复查原件与回执。
+[CLOU-121](http://10.207.56.3:3000/cloud-work/issues/CLOU-121) 的 P023 代表轮已登记一次，余量零，只读对账。四槽及 9517ceed 不解禁。保留原账和停令。仅复查原件与回执。录音和发布分别沿其现行入口，不得推定授权。
 
 ```bash
 guard="$HOME/.config/authorization-guard/qualify.py"

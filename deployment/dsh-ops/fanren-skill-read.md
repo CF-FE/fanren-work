@@ -36,6 +36,22 @@
 
 先运行 `python3 -B -m unittest discover -s deployment/dsh-ops -p test_fanren_skill_read.py`。切换后核宿主脚本、真实缓存与 MCP 工具列表。真实岗位的原生凭据、独验工具和使用效果仍需获准的新 Run 验证。
 
+### 维护期发行复验
+
+只从受信平台绑定指定的项目提交取证。先核工作区、仓库和读取器，再用[独立维护导出器](export_fanren_release.py)按 Git 原件构建私有临时快照，调用定版读取器产生五包与独验摘录，最后交由协作仓独立比对。仅在维护机使用，不给岗位增发工具。不可将项目提交中的自报内容当作平台绑定。
+
+从协作仓运行，`PROJECT` 指向平台定版的独立项目检出，`EXPORTER` 指向本次已核的维护工具。若项目主线已前移，另取绑定中的完整提交作为独立检出，保留原工作树。示例使用已核准的外部平台绑定。
+
+```sh
+BINDING=../multica-platform/deployment/workspace-prompts/fanren-packages.json
+EXPORTER=../fanren-work/deployment/dsh-ops/export_fanren_release.py
+python3 -IB scripts/project_packages.py --binding "$BINDING" --root "$PROJECT" --preflight &&
+python3 -IB "$EXPORTER" --binding "$BINDING" --root "$PROJECT" |
+python3 -IB scripts/project_packages.py --binding "$BINDING" --root "$PROJECT"
+```
+
+Git 忽略的本机杂项不进入发行快照。多出未忽略文件、定版文件缺失或内容被改、链接重定向及读取器摘要不匹配时停止。直接在日常工作树调用读取器的 `--release-evidence` 会严格检查目录全部文件，留给干净快照使用。运行时缓存继续按实际文件集合逐件核验，即使多出 `.DS_Store` 也拒绝。验证用 `python3 -B -m unittest discover -s deployment/dsh-ops`。
+
 ### 受管单卡目录和接回
 
 [416 限时配置](assignment-workspace.json)对应原配音岗的受保护目录，保留原卡、原角色及 UTC 截止时间。仅在核准宿主升级且当前规则仍有效时，按[通用工作区部署要求](https://github.com/CF-FE/workflow-by-multica/blob/main/deployment/dsh-ops/review-workspace.md#限时指定工作目录)随启动器安装。到期不续期，不改变原停令。项目配置本身不授予生产权，不能直接用于其他卡。
