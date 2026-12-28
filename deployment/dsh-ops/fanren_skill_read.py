@@ -20,8 +20,8 @@ AUDIO_AGENT = "956acca2-b8a6-4c52-92fa-3718de77abb7"
 REMOTE = "git@github.com:CF-FE/fanren-work.git"
 PINS = {
     "fanren-script": "c238b65c1628e8287f0b1fbd7a2f1af35c215414da27d9bac1ebdcf5c62f28c7",
-    "fanren-assembly": "822c825ee9192a072b279a469e0e9879fe0771a72d57418c0a868f7581d0fcb1",
-    "fanren-subtitle": "ac8818326952aea43e97c4fad6ea8e0425cc7b8dca4ca6466971220a2385ce67",
+    "fanren-assembly": "578c3786cdecb76b08cd0ee7a57c2586d31d61805f3b0673b8f1024e33bd0e07",
+    "fanren-subtitle": "66f695082b345de2b7f0686914adf31fb1f210d3dc0ca224f0e32b3fa2bb7601",
     "fanren-visual": "ec7975a7fae7159b3ae66fa9f864417ec87ae91e2830bce75280579f36fe7962",
     "fanren-audio": "3e83305d8480067bb9ff4e8092cb46056cf2100a2550be4302826b66a362fd65",
 }
@@ -176,7 +176,7 @@ SECTIONS = {
     "fanren-audio": ("6. 质量岗独验",),
     "fanren-visual": ("4. 验图：先单张，再并排",),
     "fanren-subtitle": ("只读检查", "质量岗独验"),
-    "fanren-assembly": ("质量岗独验",),
+    "fanren-assembly": ("质量岗独验", "装配与质量岗独验的实播边界"),
 }
 EXAMPLES = {
     "fanren-visual": ("- `python scripts/cover.py verify ",),
@@ -185,19 +185,23 @@ EXAMPLES = {
 }
 
 
+REVIEW_TOOLS = {
+    "fanren-subtitle": ("scripts/check_srt.py", "scripts/locate.py", "scripts/timeline.py"),
+    "fanren-assembly": ("scripts/playback.py",),
+}
+
+
 def review_files(name, data):
     text = data["SKILL.md"].decode()
     parts = [f"# {name} · 同版验收摘录",
              "只核原卡指定的同版原件。以下混合程序的命令仅供核对验收方法，未随摘录发放。"
              "仅使用已获准的独验入口，缺项向父级报告未验范围，不借生产身份或代制作。"]
-    result = {}
+    result = {path: data[path] for path in REVIEW_TOOLS.get(name, ())}
     if name == "fanren-audio":
         parts.append(r"""整轨在受管环境使用 `station.py verify --mp3-sha256 <原帖摘要>`，须已核收全部分件。
 单段 WAV 按原卡另取摘要，在 Win 受管独听环境用
 `$HOME\.multica\integrations\dsh\review_listen.py --single-only --clip <原件> <原帖摘要>`。
 技术核验不替代实听。""")
-    elif name == "fanren-subtitle":
-        result["scripts/check_srt.py"] = data["scripts/check_srt.py"]
     for prefix in EXAMPLES.get(name, ()):
         line, = [line for line in text.splitlines() if line.startswith(prefix)]
         parts.append(line if prefix.startswith("- ") else "`" + line + "`")

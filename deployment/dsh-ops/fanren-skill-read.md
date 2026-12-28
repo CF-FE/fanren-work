@@ -19,7 +19,7 @@
 编剧、视觉设计师在其他宿主任责。此入口不向任何 Win 岗位发放完整台本或视觉包。所有摘录均从同一提交的完整包验摘要后提取，独审岗不领用生产包或生产权限。旧 0.2.4 音频读本不再下发。
 
 - `full` 在原卡授权内按当前目录的 SKILL.md 执行。用返回的 `python_executable` 及 `-X utf8 -B`，PowerShell 按需设 `[Console]::OutputEncoding=[System.Text.Encoding]::UTF8` 和 `$env:PYTHONUTF8='1'`。音频生产仅限受管安装版。
-- `review` 只含各包 SKILL.md 中独验所需章节及核验方法。字幕另附同版 `scripts/check_srt.py`，只能核正文和时码。音频按[受管整轨核验](../fanren-audio/host416.md)使用 `station.py verify --mp3-sha256` 和独立取得的摘要，单槽按[独听指引](audio-review-instructions.md)用 `review_listen.py`。整轨核验需要所有分件核收，不能替代实听。
+- `review` 只含各包 SKILL.md 中独验所需章节及核验方法。字幕另附同版 `scripts/check_srt.py`、`locate.py`、`timeline.py`，可独立核三件及受权定位。装配附 `scripts/playback.py`，可预检和离线复核。实际播放必须按原卡本岗获准范围执行，播放失败或输出不明先对账，不重放。音频按[受管整轨核验](../fanren-audio/host416.md)使用 `station.py verify --mp3-sha256` 和独立取得的摘要，单槽按[独听指引](audio-review-instructions.md)用 `review_listen.py`。整轨核验需要所有分件核收，不能替代实听。
 - 台本、视觉、音频、字幕和装配的混合程序同时有制作功能，摘录内的命令供核对验法，不分发这些脚本。未部署相应的独验入口时，把未验项和影响交父级解决，不得借用生产身份或将自检视作独验。
 - 每次调用按四岗、工作区、原生任务 ID 和宿主目录核验，检查 daemon 目录归属、受管环境、原卡的凡人项目绑定和活动 Run。仅接受宿主固定 CLI 及当次 Run 身份，失联或缺证拒绝。复用旧 workdir 仅适用于同卡同岗质量组长，并核当前 daemon 上下文。隔离审查根限 worktree。
 - 副本在本 Run 的 `fanren-skills/<包名>-<access>-<提交前12位>/`。缓存、原件或已交副本不符时停止，保留冲突现场。不要重用其他 Run 的副本。
