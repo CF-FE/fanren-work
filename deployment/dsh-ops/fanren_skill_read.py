@@ -20,7 +20,7 @@ AUDIO_AGENT = "956acca2-b8a6-4c52-92fa-3718de77abb7"
 REMOTE = "git@github.com:CF-FE/fanren-work.git"
 PINS = {
     "fanren-script": "c238b65c1628e8287f0b1fbd7a2f1af35c215414da27d9bac1ebdcf5c62f28c7",
-    "fanren-assembly": "578c3786cdecb76b08cd0ee7a57c2586d31d61805f3b0673b8f1024e33bd0e07",
+    "fanren-assembly": "c6f9a3576a725e0f8d92d1bcb3d1d71c521d8ccfbeb754e9d3bb9f3870598875",
     "fanren-subtitle": "66f695082b345de2b7f0686914adf31fb1f210d3dc0ca224f0e32b3fa2bb7601",
     "fanren-visual": "ec7975a7fae7159b3ae66fa9f864417ec87ae91e2830bce75280579f36fe7962",
     "fanren-audio": "4e38ff243059da0d87eb4bfeda7d5ebeaa859146768487031ea1386ff8bafe75",

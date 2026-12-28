@@ -39,6 +39,7 @@ class PlaybackTest(unittest.TestCase):
         self.assertEqual(r.returncode == 0, ok, r.stderr)
         if ok:
             return json.loads(r.stdout)
+        return r.stderr
 
     def test_offline(self):
         result = self.call("preflight")
@@ -56,6 +57,11 @@ class PlaybackTest(unittest.TestCase):
 
         def add(kind, **fields):
             log.append(dict(kind=kind, mono_ns=log[-1]["mono_ns"] + 15000000, **fields))
+
+        for extra, cause in [([], "incomplete playback receipt: expected one endpoint"),
+                             ([dict(kind="error", error="test failure")], "playback failed: test failure")]:
+            self.out.write_text(json.dumps(log + extra))
+            self.assertIn(cause, self.call("inspect", "--receipt", str(self.out), ok=False))
 
         add("endpoint", id="fixture", state=1, volume=0.2, mute=0, pid=1)
         add("sessions_before", sessions=[])

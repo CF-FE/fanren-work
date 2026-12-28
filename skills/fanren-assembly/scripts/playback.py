@@ -317,12 +317,20 @@ def inputs(a):
 
 
 def review(log, windows):
+    if not isinstance(log, list) or not all(isinstance(e, dict) and "kind" in e for e in log):
+        raise ValueError("invalid playback receipt: expected event array")
+
     def rows(kind):
         return [r for r in log if r["kind"] == kind]
 
     def one(kind):
-        (item,) = rows(kind)
-        return item
+        events = rows(kind)
+        if len(events) != 1:
+            raise ValueError(f"incomplete playback receipt: expected one {kind}, got {len(events)}")
+        return events[0]
+
+    if rows("error"):
+        raise ValueError(f"playback failed: {rows('error')[0].get('error', 'see receipt')}")
 
     if [r["sha256"] for r in rows("input")] != [r["sha256"] for r in records if r["kind"] == "input"]:
         raise ValueError("receipt binding")
@@ -359,8 +367,7 @@ def review(log, windows):
                 "waveOutClose",
             ]
         ]
-        and one("end")["completed"] is True
-        and not rows("error"),
+        and one("end")["completed"] is True,
         endpoint=ep["state"] == 1
         and ep["mute"] == 0
         and 0 < ep["volume"] <= 1
