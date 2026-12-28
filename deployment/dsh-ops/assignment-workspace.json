@@ -14,5 +14,13 @@
     "issue": "01a2bb60-2a1a-7b99-89b9-9d3d8e8b5099",
     "directory": "C:/ProgramData/FanrenAudioQA426/tasks/01a2bb60-2a1a-7b99-89b9-9d3d8e8b5099/work",
     "expires": "2027-01-02T14:10:00.000Z"
+  },
+  {
+    "workspace": "e25be43b-82b6-419d-9085-bb5c5700b1af",
+    "project": "be3d81b3-9bbd-4b58-98f6-6180911cea96",
+    "agent": "956acca2-b8a6-4c52-92fa-3718de77abb7",
+    "issue": "01a2bb99-c150-7346-8e5b-17140b105aac",
+    "directory": "C:/ProgramData/FanrenAudioQA427/tasks/01a2bb99-c150-7346-8e5b-17140b105aac/work",
+    "expires": "2027-01-02T14:10:00.000Z"
   }
 ]

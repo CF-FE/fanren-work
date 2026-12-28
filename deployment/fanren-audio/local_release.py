@@ -41,6 +41,8 @@ def replace(path,old,new):
 # A new qualification must not select, resume or replace a previous task.
 PROFILES = {
     "416": (ROOT, CONTRACT),
+    "427": (PureWindowsPath("C:/ProgramData/FanrenAudioQA427"),
+            "f9c99c955046bc170458f1b97173d254f787668ba21380ff80aabfa6948f49ac"),
     "426": (PureWindowsPath("C:/ProgramData/FanrenAudioQA426"),
             "16e21a977310fc05cd50b80175504003edaec602d097c0a4463e28c341cc2884"),
 }
