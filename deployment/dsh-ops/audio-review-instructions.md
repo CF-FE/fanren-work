@@ -1,6 +1,6 @@
 凡人音频只读听核与原卡回程
 
-仅限 fanren-work 授权音频审核。先核同版 WAV 摘要、原回帖和在途。已听部分复用，已有尝试或状态未知只查原件。Win 原岗普通会话在本 Run 工作目录下载原 WAV 并核 SHA-256。实际入口是本机 Qwen2.5-Omni CPU，无需音频 MCP。只读使用宿主预置的解释器映射和版本清单，缺盘、版本不符或资源不足时停下报缺，不切换工具。PowerShell 以原件文件名和摘要替换变量。
+仅限 fanren-work 授权音频审核。先核同版 WAV 摘要、原回帖和在途。已听部分复用，已有尝试或状态未知只查原件。WAV 听核属项目专项，须有本次明确听核授权。仅授权允许原生取件的同卡同版 WAV，才在本 Run 私有目录按原授权下载并核 SHA-256。跨卡、受限或指定受管入口的按专项约定，入口不支持即报未验，不转普通取件。实际入口是本机 Qwen2.5-Omni CPU，无需音频 MCP。只读使用宿主预置的解释器映射和版本清单，缺盘、版本不符或资源不足时停下报缺，不切换工具。PowerShell 以原件文件名和摘要替换变量。
 $py=(Get-Content -LiteralPath "$HOME\.multica\integrations\dsh\review_listen.host.json" -Raw -ErrorAction Stop | ConvertFrom-Json).python
 $tool="$HOME\.multica\integrations\dsh\review_listen.py"
 & $py -I -B -X utf8 $tool --single-only --clip $target $sha
