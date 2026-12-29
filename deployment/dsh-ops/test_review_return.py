@@ -46,7 +46,7 @@ class Recovery(unittest.TestCase):
     def test_recover_same_key_and_no_second_post(self):
         from unittest.mock import patch
         import io
-        from review_return import main
+        from review_return import main, trace
         import uuid
 
         ids = {name: str(uuid.uuid4()) for name in ("i", "o", "c")}
@@ -55,26 +55,39 @@ class Recovery(unittest.TestCase):
         self.note.update(issue_id=ids["i"], id=ids["c"])
         self.project.update(lead_id=ids["o"])
         keys = []
+        active_checks = []
 
         def native(*args):
             if args[0] == "project":
                 return self.project
             if args[1] == "runs":
-                return [] if "--active" in args else self.runs
+                if "--active" in args:
+                    active_checks.append(args)
+                    return []
+                return self.runs
             if args[1] == "get":
                 return self.card
             if args[2] == "list":
                 return self.comments
             self.assertEqual(args[2], "add")
+            self.assertEqual(len(active_checks), 1)
             keys.append(args[args.index("--idempotency-key") + 1])
             self.comments.append(dict(self.note, id="new", parent_id=ids["c"],
                                       author_id="publisher", content=args[-1], created_at="2"))
             return {"id": "new"}
 
-        with patch("review_return.read", native), patch("sys.stdout", io.StringIO()), patch(
+        with patch("review_return.read", native), patch("sys.stdout", io.StringIO()) as output, patch(
+                "review_return.trace", wraps=trace) as traced, patch(
                 "sys.argv", ["tool", ids["i"], ids["c"], ids["o"], "--recover"]):
+            import json
             main()
+            self.assertEqual(traced.call_count, 1)
             main()
+            self.assertEqual(traced.call_count, 2)
+            first, _, second = output.getvalue().splitlines()
+            self.assertEqual(json.loads(first)["state"], "missing")
+            self.assertEqual(json.loads(second)["state"], "reconcile")
+            self.assertIn("new", json.loads(second)["trace"]["triggers"])
         self.assertEqual(len(keys), 1)
         body = self.comments[-1]["content"]
         self.assertNotIn(".py", body)

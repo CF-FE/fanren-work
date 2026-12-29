@@ -41,6 +41,10 @@ def bound_verification(source, comments, owner):
 
 
 def inspect(card, project, comments, runs, receipt, owner):
+    return inspect_with_trace(card, project, comments, runs, receipt, owner)[0]
+
+
+def inspect_with_trace(card, project, comments, runs, receipt, owner):
     source, = [c for c in comments if c["id"] == receipt]
     issue = card["id"]
     if (card["workspace_id"] != WORKSPACE or card["project_id"] != PROJECT
@@ -50,26 +54,26 @@ def inspect(card, project, comments, runs, receipt, owner):
             or source["author_id"] not in (DSH, OMP) or source["type"] != "comment"
             or source["revision"] != 1 or source.get("deleted_at")):
         raise ValueError("verify original, project and current lead")
+    facts = trace(card, comments, runs, receipt, owner)
     if card["status"] not in ("in_progress", "in_review"):
-        return "hold"
+        return "hold", facts
     tasks = [r for r in runs if r["issue_id"] == issue and r["workspace_id"] == WORKSPACE]
     review, = [r for r in tasks if r["id"] == source["source_task_id"] and r["agent_id"] == source["author_id"]]
     if not source["parent_id"] or source["parent_id"] != review["trigger_comment_id"]:
-        return "hold"
+        return "hold", facts
     if source["author_id"] == OMP and not bound_verification(source, comments, owner):
-        return "hold"
-    facts = trace(card, comments, tasks, receipt, owner)
+        return "hold", facts
     if facts["runs"] or facts["replies"]:
-        return "read_back" if facts["phase"] == "reply_linked" else "reconcile"
+        return ("read_back" if facts["phase"] == "reply_linked" else "reconcile"), facts
     if any(f"mention://agent/{owner}" in (c.get("content") or "") or c["author_id"] == owner
            for c in comments if c["created_at"] >= source["created_at"]):
-        return "reconcile"
+        return "reconcile", facts
     if any(c["author_id"] in (DSH, OMP) and c["created_at"] > source["created_at"] for c in comments):
-        return "reconcile"
+        return "reconcile", facts
     if review["status"] != "completed" or any(r["status"] not in ("completed", "failed", "cancelled")
                                               for r in tasks):
-        return "hold"
-    return "missing"
+        return "hold", facts
+    return "missing", facts
 
 
 def read(*args):
@@ -88,9 +92,8 @@ def main():
     project = read("project", "get", PROJECT)
     comments = read("issue", "comment", "list", a.issue, "--thread", a.receipt, "--full")
     runs = read("issue", "runs", a.issue)
-    state = inspect(card, project, comments, runs, a.receipt, a.owner)
+    state, facts = inspect_with_trace(card, project, comments, runs, a.receipt, a.owner)
     key = str(uuid5(NAMESPACE_URL, f"fanren-review-return/{a.issue}/{a.receipt}"))
-    facts = trace(card, comments, runs, a.receipt, a.owner)
     print(json.dumps(dict(state=state, receipt=a.receipt, key=key, trace=facts)), flush=True)
     if state == "missing" and a.recover:
         if read("issue", "runs", a.issue, "--active"):
