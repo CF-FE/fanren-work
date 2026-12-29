@@ -56,4 +56,4 @@ Git 忽略的本机杂项不进入发行快照。多出未忽略文件、定版�
 
 [配音岗限时配置](assignment-workspace.json)保留 416、426、427 原绑定和停令。新件按通过核验的 build-assignment 输出追加绑定，禁止复用历史目录。生产包和核验摘录只接受同一提交并分别校验摘要。须与支持数组的启动器配套。仅在核准宿主升级且当前规则仍有效时，按[通用工作区部署要求](https://github.com/CF-FE/workflow-by-multica/blob/main/deployment/dsh-ops/review-workspace.md#限时指定工作目录)随启动器安装。到期不续期，不改变原停令。项目配置本身不授予生产权，不能直接用于其他卡。
 
-核对同版审核交接时，`review_return.py` 从同级 [workflow-by-multica](https://github.com/CF-FE/workflow-by-multica/blob/3d42f2682020329f6ae1bbda6ac3afdf026c8063/deployment/production_cycle/handoff_trace.py) 工作树引用通用交接检查。普通调用保持只读。补交前先核原件和原卡在途，已有接回不重复发送。
+核对同版审核交接时，`review_return.py` 从同级 [workflow-by-multica](https://github.com/CF-FE/workflow-by-multica/blob/3d42f2682020329f6ae1bbda6ac3afdf026c8063/deployment/production_cycle/handoff_trace.py) 工作树引用通用交接检查。默认只读。手动补交只限现任负责人原帖明确直委的缺件，先核同版原件、停令及其他线程。团队回件由队长接回，来源不明、已有接手或在途时不补发。

@@ -59,14 +59,38 @@ def inspect_with_trace(card, project, comments, runs, receipt, owner):
         return "hold", facts
     tasks = [r for r in runs if r["issue_id"] == issue and r["workspace_id"] == WORKSPACE]
     review, = [r for r in tasks if r["id"] == source["source_task_id"] and r["agent_id"] == source["author_id"]]
-    if not source["parent_id"] or source["parent_id"] != review["trigger_comment_id"]:
+    if (review.get("squad_id") or not source.get("parent_id")
+            or source["parent_id"] != review.get("trigger_comment_id")):
+        return "hold", facts
+    # Only the original direct request can justify a manual lead notification.
+    requests = [c for c in comments if c["id"] == source["parent_id"]]
+    if len(requests) != 1:
+        return "hold", facts
+    request = requests[0]
+    origin = review.get("attribution") or {}
+    evidence = origin.get("evidence") or {}
+    if (request["issue_id"] != issue or request["author_type"] != "agent"
+            or request["author_id"] != owner or request["type"] != "comment"
+            or request["revision"] != 1 or request.get("deleted_at")
+            or f"](mention://agent/{source['author_id']})" not in (request.get("content") or "")
+            or origin.get("delegated_from_task_id") not in (None, request.get("source_task_id"))
+            or evidence.get("kind") not in (None, "comment")
+            or evidence.get("ref_id") not in (None, request["id"])
+            or not any(r["id"] == request.get("source_task_id") and r["agent_id"] == owner
+                       and not r.get("squad_id") for r in tasks)):
         return "hold", facts
     if source["author_id"] == OMP and not bound_verification(source, comments, owner):
         return "hold", facts
     if facts["runs"] or facts["replies"]:
         return ("read_back" if facts["phase"] == "reply_linked" else "reconcile"), facts
-    if any(f"mention://agent/{owner}" in (c.get("content") or "") or c["author_id"] == owner
-           for c in comments if c["created_at"] >= source["created_at"]):
+    if any(c.get("resolved_at") and c["issue_id"] == issue and (
+            not c.get("parent_id") or c["id"] in (request["id"], receipt)) for c in comments):
+        return "reconcile", facts
+    if any(r.get("trigger_comment_id") == receipt or receipt in (r.get("delivered_comment_ids") or [])
+           for r in tasks):
+        return "reconcile", facts
+    if any("mention://agent/" in (c.get("content") or "") or c["author_id"] == owner
+           for c in comments if c != request and c["created_at"] >= source["created_at"]):
         return "reconcile", facts
     if any(c["author_id"] in (DSH, OMP) and c["created_at"] > source["created_at"] for c in comments):
         return "reconcile", facts
@@ -84,7 +108,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for field in ("issue", "receipt", "owner"):
         parser.add_argument(field, type=lambda value: str(UUID(value)))
-    parser.add_argument("--recover", action="store_true", help="Only after checking scope and other threads")
+    parser.add_argument("--recover", action="store_true", help="Direct lead requests only, after checking scope and other threads")
     a = parser.parse_args()
     card = read("issue", "get", a.issue)
     if card["id"] != a.issue:

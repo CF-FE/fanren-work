@@ -10,8 +10,11 @@ class Recovery(unittest.TestCase):
                          parent_id="p", source_task_id="r", type="comment", created_at="1", content="pending")
         self.review = dict(id="r", trigger_comment_id="p", issue_id="i", workspace_id=WORKSPACE,
                            status="completed", agent_id=DSH)
-        self.comments = [self.note]
-        self.runs = [self.review]
+        self.request = dict(self.note, id="p", created_at="0", author_id="o", parent_id=None,
+                            content=f"[@review](mention://agent/{DSH})", source_task_id="maker")
+        self.maker = dict(self.review, id="maker", agent_id="o", trigger_comment_id=None)
+        self.comments = [self.note, self.request]
+        self.runs = [self.review, self.maker]
 
     def state(self):
         return inspect(self.card, self.project, self.comments, self.runs, "c", "o")
@@ -22,6 +25,42 @@ class Recovery(unittest.TestCase):
         self.assertEqual(self.state(), "reconcile")
         self.runs.append(dict(self.review, id="o1", agent_id="o", delivered_comment_ids=["c"]))
         self.assertEqual(self.state(), "reconcile")
+
+    def test_team_or_uncertain_origin_cannot_request_lead_recovery(self):
+        from unittest.mock import patch
+        for row, edit in [(self.review, dict(squad_id="team")), (self.maker, dict(squad_id="team")),
+                          (self.request, dict(author_id="leader")), (self.request, dict(revision=2)),
+                          (self.request, dict(deleted_at="later")), (self.request, dict(content="review")),
+                          (self.request, dict(source_task_id="unknown")), (self.maker, dict(agent_id="other"))]:
+            with self.subTest(edit=edit), patch.dict(row, edit):
+                self.assertEqual(self.state(), "hold")
+        self.review["attribution"] = dict(delegated_from_task_id="maker", evidence=dict(kind="comment", ref_id="p"))
+        self.assertEqual(self.state(), "missing")
+        for attr in (dict(delegated_from_task_id="other"), dict(evidence=dict(kind="issue_assignment")),
+                     dict(evidence=dict(kind="comment", ref_id="other"))):
+            with patch.dict(self.review, attribution=attr):
+                self.assertEqual(self.state(), "hold")
+        self.comments.remove(self.request)
+        self.assertEqual(self.state(), "hold")
+
+    def test_team_return_or_receiving_run_never_sends_to_lead(self):
+        self.note.update(content="[@队长](mention://agent/leader) 已完成听核")
+        self.assertEqual(self.state(), "reconcile")
+        self.note.update(content="report")
+        self.runs.append(dict(self.review, id="team", agent_id="leader", trigger_comment_id="c"))
+        self.assertEqual(self.state(), "reconcile")
+        self.runs[-1].update(trigger_comment_id=None, delivered_comment_ids=["c"])
+        self.assertEqual(self.state(), "reconcile")
+
+    def test_resolved_receipt_request_or_thread_cannot_be_reopened(self):
+        from unittest.mock import patch
+        self.request.update(parent_id="root")
+        root = dict(self.request, id="root", parent_id=None)
+        self.comments.append(root)
+        self.assertEqual(self.state(), "missing")
+        for row in (self.note, self.request, root):
+            with self.subTest(row=row["id"]), patch.dict(row, resolved_at="2"):
+                self.assertEqual(self.state(), "reconcile")
 
     def test_inflight_or_closed(self):
         self.review["status"] = "running"
@@ -54,6 +93,8 @@ class Recovery(unittest.TestCase):
         self.review.update(issue_id=ids["i"])
         self.note.update(issue_id=ids["i"], id=ids["c"])
         self.project.update(lead_id=ids["o"])
+        self.request.update(issue_id=ids["i"], author_id=ids["o"])
+        self.maker.update(issue_id=ids["i"], agent_id=ids["o"])
         keys = []
         active_checks = []
 
@@ -75,6 +116,13 @@ class Recovery(unittest.TestCase):
             self.comments.append(dict(self.note, id="new", parent_id=ids["c"],
                                       author_id="publisher", content=args[-1], created_at="2"))
             return {"id": "new"}
+
+        with patch("review_return.read", native), patch("sys.stdout", io.StringIO()), patch(
+                "sys.argv", ["tool", ids["i"], ids["c"], ids["o"], "--recover"]):
+            with patch.dict(self.request, resolved_at="2"):
+                main()
+            self.assertFalse(active_checks)
+            self.assertFalse(keys)
 
         with patch("review_return.read", native), patch("sys.stdout", io.StringIO()) as output, patch(
                 "review_return.trace", wraps=trace) as traced, patch(
@@ -110,7 +158,7 @@ class Recovery(unittest.TestCase):
                        parent_id="original", content=f"[@review](mention://agent/{OMP}) exec")
         execution = dict(request, id="exec", content=prefix + json.dumps(dict(
             facts, kind="execution", execution_run_id="maker")))
-        self.comments.extend([request, execution])
+        self.comments = [self.note, request, execution]
         self.assertEqual(self.state(), "missing")
         for row, field, value in [(request, "content", "exec"), (execution, "source_task_id", "other"),
                                   (execution, "content", execution["content"].replace("v1", "v2"))]:
