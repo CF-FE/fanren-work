@@ -59,6 +59,7 @@ class SourcePins(unittest.TestCase):
                     self.assertNotIn("visual_ai.py submit", review)
                 if name == "fanren-audio":
                     self.assertIn("station.py verify", review)
+                    self.assertIn("同角跨场连听", review)
                     self.assertNotIn("station.py produce", review)
                 for path in EXPECTED_TOOLS.get(name, []):
                     self.assertEqual(files[path], original[path])

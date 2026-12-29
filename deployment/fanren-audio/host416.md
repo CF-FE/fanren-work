@@ -1,6 +1,8 @@
 # Windows 本机配音工具与历史核账
 
-## 0.7.0 离线候选
+## 0.7.1 取包与离线验证
+
+沿用 0.7.0 的录音和回程程序，仅更新演绎与听审指引。旧卡仍按各自固定版本核验。
 
 生产和独验须取同一项目提交。配音岗取得受管生产包，质量岗只取核验摘录和已授权原件。发行记录分别核对 Git 提交、原包摘要、派生包摘要及独验摘录摘要。旧实装和停令不随仓库更新。下列构建和演练不启动模型。
 
@@ -17,7 +19,7 @@ GPU 是共享硬件。配音岗独占配音工具的生产调用权。Qwen 互�
 
 0.6.1 的 monitor.run 在 finally 中重新抛监控异常，可遮蔽 invoke 的异常。原帖 check_live@51 只证明监控看到期限或停标条件失败，不能据此选定原始故障。0.6.2 在 416 上仅为离线候选，分开报告客户端异常类型、受限代码行号、退出码和监控错误；不记录异常正文及凭据。测试注入断回包、回执写入失败和停标失败，仅证明故障分流，未确认当时的首因。缺证沿原号只读核查，禁止重试。不得将保留的 QA101 作为新候选的生成测试。
 
-构建检查使用下面两条离线命令。候选上线须核对独立审核、受管实装、授权及全新测试输入；原单停令不因候选发布而失效。平台受信发行仍为 4672c12，使用该提交的 0.6.1。不要将不同提交的构建器和包混用。
+构建检查使用下面两条离线命令。候选上线须核对独立审核、受管实装、授权及全新测试输入；原单停令不因候选发布而失效。仓库取包版本按[宿主维护流程](../dsh-ops/fanren-skill-read.md#宿主维护)核对平台绑定和实际入口，受管录音安装版按原卡核对。不要将不同提交的构建器和包混用。
 
 ```sh
 python3 -IB -m unittest discover -s deployment/fanren-audio -p test_return_path.py
@@ -28,7 +30,7 @@ python3 -B deployment/fanren-audio/test_local_release.py --build-only
 
 在项目仓同级准备完整的 [workflow-by-multica 仓库](https://github.com/CF-FE/workflow-by-multica/tree/79609ad176fb8d94e57d13cb67355fcafedf75a5/authorization)。416 离线构建从本地 Git 读取该提交的 Guard 原件，保留原发行摘要，不用视觉服务的新客户端覆盖配音。test_inspect416.py 另按同级工作树验证当前 Guard 协议。
 
-在 deployment/fanren-audio 执行，所有路径取物理绝对路径。Skill 源必须为 CF-FE/fanren-work 的 skills/fanren-audio 同提交的候选源文件（当前 0.7.0 仅限离线验证），排除本机缓存和 .DS_Store。用 local_release.skill_pin 核对 local_release.SKILL。取包器 --help 成功不证明能生成，原包 RELEASE=None。本工具保留上游为输入，另建本机候选，在派生包中绑定受保护解释器、桥和客户端摘要，不覆盖 Git、缓存或现役。禁止把派生包冒作原 pin。
+在 deployment/fanren-audio 执行，所有路径取物理绝对路径。Skill 源必须为 CF-FE/fanren-work 的 skills/fanren-audio 同提交的候选源文件，排除本机缓存和 .DS_Store。用 local_release.skill_pin 核对 local_release.SKILL。取包器 --help 成功不证明能生成，原包 RELEASE=None。本工具保留上游为输入，另建本机候选，在派生包中绑定受保护解释器、桥和客户端摘要，不覆盖 Git、缓存或现役。禁止把派生包冒作原 pin。
 
 PROFILE 是父级冻结的同版任务 JSON，PROFILE_SHA 从已审核记录独立取得。assignment-policy.json 限定项目、专岗、审核身份、模型和退役卡。仅受信维护人可改策略。新卡不改源码，输出 assignment 供核对 DSH 限时绑定。输入 SITE 由受权维护方独立交付。site.json 的 SHA-256 从独立回证取。字段如下。
 
