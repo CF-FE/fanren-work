@@ -14,7 +14,7 @@ from state416 import need, plain, save, read
 
 TEMPLATE_ROOT = PureWindowsPath("C:/ProgramData/FanrenAudioLocal")
 INT4 = "C:/ProgramData/FanrenAudioRuntime416/venv/Scripts/python.exe"
-SKILL = "0af7dc4281eb2a6562e591359e0445011152ee55b8a3e8a5fce030a9dd94030a"
+SKILL = "a6cb1677339addc9a7cdc3b1dd63c5898a74cb11b22553dc528f712073ad41b7"
 TEMPLATE_CONTRACT = "3a3a7a3ad780328d95f37df08cee2d32cea154157deb634ec3871720b35c4242"
 
 
