@@ -105,7 +105,7 @@ standard.json 格式沿当前实读项目规范，下面数字纯属合成示意
 }
 ```
 
-`sample_peak` 逐样本阈值；`frame_peak` 每窗最大绝对值；`frame_rms` 每窗均方根阈值，窗毫秒转帧用整数 floor，实际 window_frames 回执。阈值使用 >=，有效范围从首个到末个达阈窗保留中间停顿。参考和候选必须相同方法，禁止从另一异构工具口径硬拼。不同历史冻结检测器有差异时使用其真实原适配器。本包以数字测量作独立证据，不替代受管领取口的 eligible_slots。policy 若另传，须按当次适用项目规则（已实读的 75/95–105% 不是对历史许可的覆盖）。结果 numeric_floor_met 只说明实测速度，text_estimate/verified_performance 是输入证据声明；verified_units 必须来自同版外部实际字词核对，计数相等也不证明逐字无误。没有实际证据时不填 verified_units。
+`sample_peak` 逐样本阈值；`frame_peak` 每窗最大绝对值；`frame_rms` 每窗均方根阈值。窗毫秒转帧向下取整，见 `window_frames`。阈值使用 >=，有效范围从首个到末个达阈窗，保留中间停顿。参考和候选用同一检测口径，历史件用原适配器。另传 policy 须与本件冻结策略一致。结果 `numeric_floor_met` 仅说明达到数值下限，不替代 `eligible_slots`。仅在同版实读字词已核时填 `--verified-units`；转写 token 数不作实读单位，计数相等也不证明逐字无误。
 
 levels 输出 RMS/峰值/rail_samples 的固定实帧窗，零音 RMS 为 null；只帮助定位音量骤降、弱音和可能饱和。程序不自动修音或归一化。声音身份、发音、尾音、接话、短词、响度和语气自然度留独审。
 

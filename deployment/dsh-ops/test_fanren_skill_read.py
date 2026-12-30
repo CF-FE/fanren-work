@@ -60,6 +60,9 @@ class SourcePins(unittest.TestCase):
                 if name == "fanren-audio":
                     self.assertIn("station.py verify", review)
                     self.assertIn("同角跨场连听", review)
+                    self.assertIn("纯转写只供核词", review)
+                    self.assertIn("识别、定位、漏答", review)
+                    self.assertNotIn("station.py deliver", review)
                     self.assertNotIn("station.py produce", review)
                 for path in EXPECTED_TOOLS.get(name, []):
                     self.assertEqual(files[path], original[path])
