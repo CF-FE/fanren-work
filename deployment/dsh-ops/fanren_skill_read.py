@@ -23,7 +23,7 @@ PINS = {
     "fanren-assembly": "c6f9a3576a725e0f8d92d1bcb3d1d71c521d8ccfbeb754e9d3bb9f3870598875",
     "fanren-subtitle": "66f695082b345de2b7f0686914adf31fb1f210d3dc0ca224f0e32b3fa2bb7601",
     "fanren-visual": "ec7975a7fae7159b3ae66fa9f864417ec87ae91e2830bce75280579f36fe7962",
-    "fanren-audio": "a6cb1677339addc9a7cdc3b1dd63c5898a74cb11b22553dc528f712073ad41b7",
+    "fanren-audio": "c44d8e788b0e1b4b802647101cc37cdba32a96aa1b4369728df00a50bc784bd2",
 }
 PACKAGES = {
     AUDIO_AGENT: {"fanren-audio"},
